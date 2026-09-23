@@ -5,7 +5,9 @@ and PROJECT_PLAN (B.7). Keeping the generator here documents where every card ca
 the board be rebuilt if it is ever lost. The script is idempotent: re-running it skips labels,
 milestones and issues that already exist and only re-applies project fields.
 
-Requirements: GitHub CLI (`gh`) logged in with the `project` scope:
+Requirements: GitHub CLI (`gh`) logged in with the `project` scope (the script only borrows its
+token locally; all API calls go over one kept-alive HTTPS connection, which matters on flaky
+networks where every new connection may time out):
     gh auth login
     gh auth refresh -s project
 
@@ -19,19 +21,23 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import http.client
+import socket
+import ssl
 import subprocess
 import sys
-import tempfile
 import time
+import urllib.parse
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 REPO = "CikolataliPuding/threat-intel-net"
 OWNER = "@me"
 PROJECT_TITLE = "Threat Intel Net - 12 Weeks"
 WEEK1_MONDAY = dt.date(2026, 9, 28)
-PAUSE_S = 0.4  # stay well below GitHub's secondary rate limits for content creation
+PAUSE_S = 0.3  # stay well below GitHub's secondary rate limits for content creation
+RETRY_WAITS_S = (3, 5, 10, 20, 30, 60)
+TIMEOUT_S = 30
 
 ROLES = {
     1: "Role 1 · Architect/Lead",
@@ -1023,31 +1029,125 @@ def backlog() -> list[Card]:
 
 
 # --------------------------------------------------------------------------------------------
-class Gh:
-    def __init__(self, dry_run: bool) -> None:
+
+
+# --------------------------------------------------------------------------------------------
+class Api:
+    """Minimal GitHub REST/GraphQL client over a single kept-alive HTTPS connection."""
+
+    def __init__(self, token: str, dry_run: bool) -> None:
         self.dry_run = dry_run
+        self._token = token
+        self._conn: http.client.HTTPSConnection | None = None
         self._fake = 0
 
-    def run(self, *args: str, mutate: bool = True, stdin: str | None = None) -> str:
-        cmd = ["gh", *args]
-        if self.dry_run and not mutate:
-            return "{}"
-        if self.dry_run:
-            print("DRY", " ".join(a if " " not in a else repr(a) for a in cmd)[:180])
-            self._fake += 1
-            return json.dumps({"id": f"FAKE{self._fake}", "number": 0, "url": f"fake/{self._fake}"})
-        res = subprocess.run(
-            cmd, input=stdin, capture_output=True, text=True, encoding="utf-8", check=False
-        )
-        if res.returncode != 0:
-            raise RuntimeError(f"{' '.join(cmd[:4])} failed: {res.stderr.strip()}")
-        if mutate:
-            time.sleep(PAUSE_S)
-        return res.stdout
+    def _connection(self) -> http.client.HTTPSConnection:
+        if self._conn is None:
+            self._conn = http.client.HTTPSConnection(
+                "api.github.com", timeout=TIMEOUT_S, context=ssl.create_default_context()
+            )
+        return self._conn
 
-    def json(self, *args: str, mutate: bool = True) -> Any:
-        out = self.run(*args, mutate=mutate)
-        return json.loads(out) if out.strip() else {}
+    def _reset(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+        self._conn = None
+
+    def request(self, method: str, path: str, body: Any = None, *, safe_retry: bool = True) -> Any:
+        """Send a request, reconnecting on network errors.
+
+        `safe_retry=False` is for non-idempotent POSTs: if the connection breaks after the
+        request was sent, the caller must check whether it took effect before retrying.
+        """
+        if self.dry_run and method != "GET":
+            self._fake += 1
+            print(f"DRY {method} {path} {json.dumps(body)[:110] if body else ''}")
+            return {"id": f"FAKE{self._fake}", "number": self._fake, "node_id": f"N{self._fake}"}
+        if self.dry_run:
+            return []
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "threatnet-seed",
+        }
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        for attempt, wait_s in enumerate((*RETRY_WAITS_S, None), 1):
+            sent = False
+            try:
+                conn = self._connection()
+                conn.request(method, path, body=data, headers=headers)
+                sent = True
+                resp = conn.getresponse()
+                raw = resp.read()
+            except (OSError, http.client.HTTPException, socket.timeout) as exc:
+                self._reset()
+                if wait_s is None or (sent and not safe_retry):
+                    raise RetryableSendError(str(exc), sent=sent) from exc
+                print(
+                    f"  network error ({exc.__class__.__name__}), attempt {attempt}; "
+                    f"retrying in {wait_s}s ..."
+                )
+                time.sleep(wait_s)
+                continue
+            if resp.status in (403, 429) and b"rate limit" in raw.lower() and wait_s is not None:
+                pause = int(resp.getheader("Retry-After") or 60)
+                print(f"  rate limited, waiting {pause}s ...")
+                time.sleep(pause)
+                continue
+            if resp.status in (502, 503, 504) and wait_s is not None:
+                time.sleep(wait_s)
+                continue
+            if resp.status >= 400:
+                raise ApiError(resp.status, raw.decode(errors="replace")[:500])
+            if method != "GET":
+                time.sleep(PAUSE_S)
+            return json.loads(raw) if raw else {}
+        raise AssertionError("unreachable")
+
+    def graphql(self, query: str, variables: dict[str, Any] | None = None) -> Any:
+        is_mutation = query.lstrip().startswith("mutation")
+        if self.dry_run and not is_mutation:
+            return {}
+        out = self.request(
+            "POST" if not self.dry_run else "GRAPHQL",
+            "/graphql",
+            {"query": query, "variables": variables or {}},
+            safe_retry=not is_mutation,
+        )
+        if self.dry_run:
+            return {}
+        if out.get("errors"):
+            raise ApiError(200, json.dumps(out["errors"])[:500])
+        return out["data"]
+
+    def paginate(self, path: str) -> list[Any]:
+        items: list[Any] = []
+        page = 1
+        while True:
+            sep = "&" if "?" in path else "?"
+            chunk = self.request("GET", f"{path}{sep}per_page=100&page={page}")
+            if not chunk:
+                return items
+            items += chunk
+            page += 1
+
+
+class ApiError(RuntimeError):
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(f"HTTP {status}: {detail}")
+        self.status = status
+
+
+class RetryableSendError(RuntimeError):
+    def __init__(self, detail: str, *, sent: bool) -> None:
+        super().__init__(detail)
+        self.sent = sent
+
+
+OWNER_LOGIN, REPO_NAME = REPO.split("/")
 
 
 def week_dates(weeks: tuple[int, int]) -> tuple[str, str]:
@@ -1058,11 +1158,8 @@ def week_dates(weeks: tuple[int, int]) -> tuple[str, str]:
 
 def issue_body(card: Card) -> str:
     start, end = week_dates(card.weeks)
-    wk = (
-        f"W{card.weeks[0]}"
-        if card.weeks[0] == card.weeks[1]
-        else f"W{card.weeks[0]}-{card.weeks[1]}"
-    )
+    first, last = card.weeks
+    wk = f"W{first}" if first == last else f"W{first}-{last}"
     lines = [
         f"**Spec:** {card.spec} · **Owner:** {ROLES[card.role]} · **Target:** {wk} "
         f"({start} → {end}) · **Priority:** {card.priority}",
@@ -1081,62 +1178,71 @@ def issue_body(card: Card) -> str:
     return "\n".join(lines)
 
 
-def ensure_labels(gh: Gh) -> None:
+def ensure_labels(api: Api) -> None:
+    have = {lb["name"] for lb in api.paginate(f"/repos/{REPO}/labels")}
     for name, (color, desc) in LABELS.items():
-        gh.run(
-            "label", "create", name, "--color", color, "--description", desc, "--force", "-R", REPO
-        )
+        body = {"color": color, "description": desc}
+        if name in have:
+            api.request("PATCH", f"/repos/{REPO}/labels/{urllib.parse.quote(name)}", body)
+        else:
+            api.request("POST", f"/repos/{REPO}/labels", {"name": name, **body})
     print(f"labels: {len(LABELS)} ensured")
 
 
-def ensure_milestones(gh: Gh) -> dict[str, str]:
-    existing = gh.json("api", f"repos/{REPO}/milestones?state=all&per_page=100", mutate=False)
-    have = {m["title"] for m in existing} if isinstance(existing, list) else set()
-    titles: dict[str, str] = {}
+def ensure_milestones(api: Api) -> dict[str, int]:
+    have = {m["title"]: m["number"] for m in api.paginate(f"/repos/{REPO}/milestones?state=all")}
+    numbers: dict[str, int] = {}
     for m in MILESTONES:
-        titles[m.key] = m.title
-        if m.title in have:
-            continue
-        due = WEEK1_MONDAY + dt.timedelta(weeks=m.last_week - 1, days=6)
-        gh.run(
-            "api",
-            "-X",
-            "POST",
-            f"repos/{REPO}/milestones",
-            "-f",
-            f"title={m.title}",
-            "-f",
-            f"description={m.description}",
-            "-f",
-            f"due_on={due.isoformat()}T20:59:59Z",
-        )
+        if m.title not in have:
+            due = WEEK1_MONDAY + dt.timedelta(weeks=m.last_week - 1, days=6)
+            body = {"title": m.title, "description": m.description, "due_on": f"{due}T20:59:59Z"}
+            have[m.title] = api.request("POST", f"/repos/{REPO}/milestones", body)["number"]
+        numbers[m.key] = have[m.title]
     print(f"milestones: {len(MILESTONES)} ensured")
-    return titles
+    return numbers
 
 
-def ensure_project(gh: Gh) -> tuple[str, str]:
-    projects = gh.json("project", "list", "--owner", OWNER, "--format", "json", mutate=False)
-    for p in projects.get("projects", []):
-        if p["title"] == PROJECT_TITLE:
-            return str(p["number"]), p["id"]
-    p = gh.json("project", "create", "--owner", OWNER, "--title", PROJECT_TITLE, "--format", "json")
-    number = str(p["number"])
-    owner_login, repo_name = REPO.split("/")
-    gh.run("project", "link", number, "--owner", owner_login, "--repo", repo_name)
-    gh.run(
-        "project",
-        "edit",
-        number,
-        "--owner",
-        OWNER,
-        "--description",
-        "12-week plan of the Distributed and Autonomous Threat Intelligence Network. "
-        "Source of truth: docs/PROJECT_SPEC.md",
+def ensure_project(api: Api) -> str:
+    data = api.graphql(
+        "query($o:String!,$r:String!){viewer{id projectsV2(first:100){nodes{id title}}}"
+        "repository(owner:$o,name:$r){id}}",
+        {"o": OWNER_LOGIN, "r": REPO_NAME},
     )
-    return number, p["id"]
+    if api.dry_run:
+        print("DRY create project + link repo")
+        return "PVT_DRY"
+    for p in data["viewer"]["projectsV2"]["nodes"]:
+        if p["title"] == PROJECT_TITLE:
+            return str(p["id"])
+    created = api.graphql(
+        "mutation($o:ID!,$t:String!,$r:ID!){createProjectV2(input:{ownerId:$o,title:$t,"
+        "repositoryId:$r}){projectV2{id number}}}",
+        {"o": data["viewer"]["id"], "t": PROJECT_TITLE, "r": data["repository"]["id"]},
+    )["createProjectV2"]["projectV2"]
+    api.graphql(
+        "mutation($p:ID!,$d:String!){updateProjectV2(input:{projectId:$p,shortDescription:$d})"
+        "{projectV2{id}}}",
+        {"p": created["id"], "d": "12-week plan. Source of truth: docs/PROJECT_SPEC.md"},
+    )
+    print(f"project #{created['number']} created and linked")
+    return str(created["id"])
 
 
-def ensure_fields(gh: Gh, number: str) -> dict[str, Any]:
+FIELDS_QUERY = (
+    "query($p:ID!){node(id:$p){... on ProjectV2{fields(first:50){nodes{"
+    "... on ProjectV2FieldCommon{id name dataType}"
+    "... on ProjectV2SingleSelectField{options{id name}}}}}}}"
+)
+
+
+def load_fields(api: Api, pid: str) -> dict[str, Any]:
+    if api.dry_run:
+        return {}
+    nodes = api.graphql(FIELDS_QUERY, {"p": pid})["node"]["fields"]["nodes"]
+    return {f["name"]: f for f in nodes if f}
+
+
+def ensure_fields(api: Api, pid: str) -> dict[str, Any]:
     wanted: dict[str, tuple[str, list[str]]] = {
         "Role": ("SINGLE_SELECT", list(ROLES.values())),
         "Backup": ("SINGLE_SELECT", list(ROLES.values())),
@@ -1146,54 +1252,41 @@ def ensure_fields(gh: Gh, number: str) -> dict[str, Any]:
         "Start": ("DATE", []),
         "Target": ("DATE", []),
     }
-    fields = gh.json(
-        "project", "field-list", number, "--owner", OWNER, "--format", "json", mutate=False
-    ).get("fields", [])
-    names = {f["name"] for f in fields}
+    fields = load_fields(api, pid)
     for name, (dtype, opts) in wanted.items():
-        if name in names:
+        if name in fields:
             continue
-        args = [
-            "project",
-            "field-create",
-            number,
-            "--owner",
-            OWNER,
-            "--name",
-            name,
-            "--data-type",
-            dtype,
-        ]
+        variables: dict[str, Any] = {"p": pid, "n": name, "t": dtype}
+        opt_arg = ""
         if opts:
-            args += ["--single-select-options", ",".join(opts)]
-        gh.run(*args)
-    fields = gh.json(
-        "project", "field-list", number, "--owner", OWNER, "--format", "json", mutate=False
-    ).get("fields", [])
-    by_name = {f["name"]: f for f in fields}
-    status = by_name.get("Status")
+            opt_arg = ",singleSelectOptions:$o"
+            variables["o"] = [{"name": o, "color": "GRAY", "description": ""} for o in opts]
+        decl = ",$o:[ProjectV2SingleSelectFieldOptionInput!]" if opts else ""
+        api.graphql(
+            f"mutation($p:ID!,$n:String!,$t:ProjectV2CustomFieldType!{decl}){{"
+            f"createProjectV2Field(input:{{projectId:$p,name:$n,dataType:$t{opt_arg}}})"
+            "{projectV2Field{... on ProjectV2FieldCommon{id}}}}",
+            variables,
+        )
+    fields = load_fields(api, pid)
+    status = fields.get("Status")
     if status and {o["name"] for o in status.get("options", [])} != {s[0] for s in STATUS_OPTIONS}:
-        update_status_options(gh, status["id"])
-        fields = gh.json(
-            "project", "field-list", number, "--owner", OWNER, "--format", "json", mutate=False
-        ).get("fields", [])
-        by_name = {f["name"]: f for f in fields}
-    return by_name
-
-
-def update_status_options(gh: Gh, field_id: str) -> None:
-    query = (
-        "mutation($id:ID!,$opts:[ProjectV2SingleSelectFieldOptionInput!]){"
-        "updateProjectV2Field(input:{fieldId:$id,singleSelectOptions:$opts}){"
-        "projectV2Field{... on ProjectV2SingleSelectField{id}}}}"
-    )
-    opts = [{"name": n, "color": c, "description": d} for n, c, d in STATUS_OPTIONS]
-    payload = json.dumps({"query": query, "variables": {"id": field_id, "opts": opts}})
-    try:
-        gh.run("api", "graphql", "--input", "-", stdin=payload)
-        print("status options updated")
-    except RuntimeError as exc:  # older API: leave Todo/In Progress/Done, fix in the UI
-        print(f"WARNING: could not update Status options ({exc}); edit them in the UI.")
+        try:
+            api.graphql(
+                "mutation($id:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]){"
+                "updateProjectV2Field(input:{fieldId:$id,singleSelectOptions:$o})"
+                "{projectV2Field{... on ProjectV2SingleSelectField{id}}}}",
+                {
+                    "id": status["id"],
+                    "o": [{"name": n, "color": c, "description": d} for n, c, d in STATUS_OPTIONS],
+                },
+            )
+            print("status options updated")
+        except ApiError as exc:
+            print(f"WARNING: could not update Status options ({exc}); edit them in the UI.")
+        fields = load_fields(api, pid)
+    print(f"fields: {len(wanted)} ensured")
+    return fields
 
 
 def option_id(fields: dict[str, Any], field_name: str, option: str) -> str | None:
@@ -1203,11 +1296,13 @@ def option_id(fields: dict[str, Any], field_name: str, option: str) -> str | Non
     return None
 
 
-def set_fields(gh: Gh, pid: str, item: str, fields: dict[str, Any], card: Card) -> None:
+def set_fields(api: Api, pid: str, item: str, fields: dict[str, Any], card: Card) -> None:
+    """Set all project fields of one item in a single GraphQL request."""
     start, end = week_dates(card.weeks)
     status = "Ready" if card.weeks[0] == 1 else "Backlog"
     if option_id(fields, "Status", status) is None:
         status = "Todo"
+    values: list[tuple[str, str]] = []
     selects = {
         "Status": status,
         "Role": ROLES[card.role],
@@ -1216,98 +1311,97 @@ def set_fields(gh: Gh, pid: str, item: str, fields: dict[str, Any], card: Card) 
     }
     for fname, value in selects.items():
         oid = option_id(fields, fname, value)
-        if oid and fname in fields:
-            gh.run(
-                "project",
-                "item-edit",
-                "--id",
-                item,
-                "--project-id",
-                pid,
-                "--field-id",
-                fields[fname]["id"],
-                "--single-select-option-id",
-                oid,
-            )
-    edits = {
-        "Spec ref": ("--text", card.spec),
-        "Start": ("--date", start),
-        "Target": ("--date", end),
-    }
-    for fname, (flag, value) in edits.items():
+        if oid:
+            values.append((fields[fname]["id"], f"{{singleSelectOptionId:{json.dumps(oid)}}}"))
+    for fname, kind, value in (
+        ("Spec ref", "text", card.spec),
+        ("Start", "date", start),
+        ("Target", "date", end),
+    ):
         if fname in fields:
-            gh.run(
-                "project",
-                "item-edit",
-                "--id",
-                item,
-                "--project-id",
-                pid,
-                "--field-id",
-                fields[fname]["id"],
-                flag,
-                value,
-            )
+            values.append((fields[fname]["id"], f"{{{kind}:{json.dumps(value)}}}"))
+    if not values:
+        return
+    parts = [
+        f"f{i}:updateProjectV2ItemFieldValue(input:{{projectId:{json.dumps(pid)},"
+        f"itemId:{json.dumps(item)},fieldId:{json.dumps(fid)},value:{val}}})"
+        "{projectV2Item{id}}"
+        for i, (fid, val) in enumerate(values)
+    ]
+    # Setting a field value is idempotent, so this mutation may be retried safely.
+    out = api.request("POST", "/graphql", {"query": "mutation{" + " ".join(parts) + "}"})
+    if isinstance(out, dict) and out.get("errors"):
+        raise ApiError(200, json.dumps(out["errors"])[:500])
+
+
+def existing_issues(api: Api) -> dict[str, dict[str, Any]]:
+    issues = api.paginate(f"/repos/{REPO}/issues?state=all")
+    return {i["title"]: i for i in issues if "pull_request" not in i}
+
+
+def create_issue(api: Api, card: Card, milestone: int) -> dict[str, Any]:
+    body = {
+        "title": card.title,
+        "body": issue_body(card),
+        "labels": card.labels,
+        "milestone": milestone,
+    }
+    while True:
+        try:
+            return dict(api.request("POST", f"/repos/{REPO}/issues", body, safe_retry=False))
+        except RetryableSendError as exc:
+            if exc.sent:  # it may have been created; look before creating again
+                time.sleep(5)
+                found = existing_issues(api).get(card.title)
+                if found:
+                    return found
+            print("  retrying issue creation ...")
+            time.sleep(5)
+
+
+def add_item(api: Api, pid: str, node_id: str) -> str:
+    # Adding an item that is already on the board returns the existing item: safe to retry.
+    out = api.request(
+        "POST",
+        "/graphql",
+        {
+            "query": "mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,"
+            "contentId:$c}){item{id}}}",
+            "variables": {"p": pid, "c": node_id},
+        },
+    )
+    if api.dry_run:
+        return "ITEM_DRY"
+    if out.get("errors"):
+        raise ApiError(200, json.dumps(out["errors"])[:500])
+    return str(out["data"]["addProjectV2ItemById"]["item"]["id"])
+
+
+def gh_token() -> str:
+    res = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=False)
+    if res.returncode != 0 or not res.stdout.strip():
+        raise SystemExit("Run `gh auth login` and `gh auth refresh -s project` first.")
+    return res.stdout.strip()
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
-    gh = Gh(args.dry_run)
-    if not args.dry_run:
-        gh.run("auth", "status", mutate=False)
+    api = Api("" if args.dry_run else gh_token(), args.dry_run)
 
-    ensure_labels(gh)
-    milestones = ensure_milestones(gh)
-    number, pid = ensure_project(gh)
-    fields = ensure_fields(gh, number) if not args.dry_run else {}
-
-    existing = (
-        gh.json(
-            "issue",
-            "list",
-            "-R",
-            REPO,
-            "--state",
-            "all",
-            "--limit",
-            "500",
-            "--json",
-            "title,url",
-            mutate=False,
-        )
-        if not args.dry_run
-        else []
-    )
-    urls = {i["title"]: i["url"] for i in existing}
+    ensure_labels(api)
+    milestones = ensure_milestones(api)
+    pid = ensure_project(api)
+    fields = ensure_fields(api, pid) if not args.dry_run else {}
+    known = existing_issues(api) if not args.dry_run else {}
     cards = backlog()
-    with tempfile.TemporaryDirectory() as tmp:
-        body_file = Path(tmp) / "body.md"
-        for n, card in enumerate(cards, 1):
-            url = urls.get(card.title)
-            if url is None:
-                body_file.write_text(issue_body(card), encoding="utf-8")
-                url = gh.run(
-                    "issue",
-                    "create",
-                    "-R",
-                    REPO,
-                    "--title",
-                    card.title,
-                    "--body-file",
-                    str(body_file),
-                    "--label",
-                    ",".join(card.labels),
-                    "--milestone",
-                    milestones[card.milestone],
-                ).strip()
-            item = gh.json(
-                "project", "item-add", number, "--owner", OWNER, "--url", url, "--format", "json"
-            )["id"]
-            set_fields(gh, pid, item, fields, card)
-            print(f"[{n}/{len(cards)}] {card.title}")
-    print(f"done: {len(cards)} cards on project #{number}")
+    for n, card in enumerate(cards, 1):
+        issue = known.get(card.title) or create_issue(api, card, milestones[card.milestone])
+        item = add_item(api, pid, str(issue["node_id"]))
+        set_fields(api, pid, item, fields, card)
+        print(f"[{n}/{len(cards)}] {card.title}")
+    print(f"done: {len(cards)} cards on '{PROJECT_TITLE}'")
     return 0
 
 
