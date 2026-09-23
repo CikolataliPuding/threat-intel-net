@@ -13,6 +13,8 @@ analyst-approved / monitor / alert) and applies time-limited blocks on the perim
 | `AGENTS.md` | Rules for AI coding agents (copy of the spec) |
 | `docs/adr/` | Architecture decision records |
 | `docs/backlog.md` | Out-of-scope / deferred ideas |
+| `docs/ONBOARDING.md` | Joining the project, where things live, handover rules |
+| `docs/meetings/` | Meeting notes (decisions, actions) |
 
 ## Quick start
 ```bash
