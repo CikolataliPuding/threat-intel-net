@@ -1,10 +1,11 @@
-"""CLOSED -> OPEN -> HALF_OPEN devre kesici (PROJECT_SPEC Bölüm 13.2).
+"""CLOSED -> OPEN -> HALF_OPEN circuit breaker (PROJECT_SPEC Section 13.2).
 
-Durum Redis'te tutulur. Test edilebilirlik için saat enjekte edilir (Bölüm 29).
+State is kept in Redis. The clock is injected for testability (Section 29).
 """
+
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 Clock = Callable[[], float]
 
@@ -16,4 +17,4 @@ class CircuitBreaker:
         self._clock = clock
 
     async def allow(self, provider: str) -> bool:
-        raise NotImplementedError("TODO(spec: Bölüm 13.2)")
+        raise NotImplementedError("TODO(spec: Section 13.2)")

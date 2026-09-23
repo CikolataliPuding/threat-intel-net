@@ -1,4 +1,5 @@
-"""Korelasyon kimlikli JSON log (PROJECT_SPEC Bölüm 22.1). `print` kullanmayın."""
+"""JSON logging with correlation IDs (PROJECT_SPEC Section 22.1). Do not use `print`."""
+
 from __future__ import annotations
 
 import json
@@ -8,12 +9,12 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
-_context: ContextVar[dict[str, Any]] = ContextVar("log_context", default={})
+_context: ContextVar[dict[str, Any] | None] = ContextVar("log_context", default=None)
 
 
 def bind(**kwargs: Any) -> None:
-    """Bu görev boyunca her log satırına eklenecek alanlar (event_id, decision_id...)."""
-    _context.set({**_context.get(), **{k: str(v) for k, v in kwargs.items()}})
+    """Fields added to every log line for the rest of this task (event_id, decision_id...)."""
+    _context.set({**(_context.get() or {}), **{k: str(v) for k, v in kwargs.items()}})
 
 
 class JsonFormatter(logging.Formatter):
@@ -24,7 +25,7 @@ class JsonFormatter(logging.Formatter):
             "service": os.getenv("SERVICE_NAME", record.name),
             "instance": os.getenv("ENGINE_INSTANCE_ID", ""),
             "msg": record.getMessage(),
-            **_context.get(),
+            **(_context.get() or {}),
             **getattr(record, "extra_fields", {}),
         }
         return json.dumps(payload, ensure_ascii=False)

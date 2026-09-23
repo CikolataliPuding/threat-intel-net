@@ -1,4 +1,5 @@
-"""Ortak sabitler (PROJECT_SPEC Bölüm 10)."""
+"""Shared constants (PROJECT_SPEC Section 10)."""
+
 from enum import StrEnum
 
 
@@ -22,7 +23,7 @@ class SensorStatus(StrEnum):
 
 
 class EventType(StrEnum):
-    """Kapalı liste DEĞİLDİR: tanınmayan tür reddedilmez, unknown_event_score alır."""
+    """NOT a closed list: unknown types are not rejected; they get unknown_event_score."""
 
     CONNECTION = "connection"
     LOGIN_FAILED = "login_failed"
@@ -81,11 +82,11 @@ class Completeness(StrEnum):
 
 SCHEMA_VERSION = "1.0"
 
-# Exchange / kuyruk adları (PROJECT_SPEC Bölüm 11)
+# Exchange / queue names (PROJECT_SPEC Section 11)
 EXCHANGE_EVENTS = "threatnet.events"
-EXCHANGE_DECISIONS = "threatnet.decisions"
-EXCHANGE_ALERTS = "threatnet.alerts"
-EXCHANGE_CONFIG_RELOAD = "threatnet.config.reload"
+EXCHANGE_DECISIONS = "decisions"
+EXCHANGE_ALERTS = "alerts"
+EXCHANGE_CONFIG_RELOAD = "config.reload"
 QUEUE_RAW_EVENTS = "raw-events"
 QUEUE_HEARTBEATS = "sensor-heartbeats"
 QUEUE_ACTIONS = "actions"

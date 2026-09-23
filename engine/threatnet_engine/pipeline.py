@@ -1,8 +1,9 @@
-"""Pipes and Filters hattı (PROJECT_SPEC Bölüm 13).
+"""Pipes and Filters pipeline (PROJECT_SPEC Section 13).
 
 Normalizer -> Enricher -> Scorer -> DecisionMaker -> Persister -> Publisher
-Bir filtre None dönerse olay hattan düşer (ör. yinelenen olay).
+If a filter returns None the event leaves the pipeline (e.g. a duplicate event).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

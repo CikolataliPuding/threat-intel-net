@@ -1,9 +1,10 @@
-"""Motor girişi (PROJECT_SPEC Bölüm 13, 18.4).
+"""Engine entry point (PROJECT_SPEC Sections 13, 18.4).
 
-Durumsuzdur; iki örnek aynı kuyruğu dinler (ADR-012).
-SIGTERM: yeni mesaj alma, elindekini bitir, ack'le, çık (en fazla 20 sn).
-Sıra: ÖNCE YAZ, SONRA YAYINLA, EN SON ACK.
+Stateless; two instances consume the same queue (ADR-012).
+SIGTERM: stop consuming, finish in-flight messages, ack, exit (at most 20 s).
+Order: WRITE FIRST, THEN PUBLISH, ACK LAST.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +16,7 @@ log = setup("engine")
 
 async def main() -> None:
     log.info("engine starting")
-    raise NotImplementedError("TODO(spec: Bölüm 13)")
+    raise NotImplementedError("TODO(spec: Section 13)")
 
 
 if __name__ == "__main__":

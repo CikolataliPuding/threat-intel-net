@@ -1,8 +1,9 @@
-"""Veri sözleşmeleri (PROJECT_SPEC Bölüm 10).
+"""Data contracts (PROJECT_SPEC Section 10).
 
-KURAL: Şema değişikliği ADR gerektirir ve yalnızca eklemeli olabilir
-(alan silme / yeniden adlandırma / anlam değiştirme yasak — Bölüm 18.2).
+RULE: A schema change requires an ADR and must be additive only
+(no removing / renaming / changing the meaning of fields — Section 18.2).
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -22,7 +23,7 @@ from .enums import (
 
 
 class Base(BaseModel):
-    model_config = ConfigDict(extra="allow")  # hoşgörülü okuyucu: yeni alanlar reddedilmez
+    model_config = ConfigDict(extra="allow")  # tolerant reader: unknown fields are not rejected
 
 
 class RawEvent(Base):
@@ -36,13 +37,13 @@ class RawEvent(Base):
     dst_port: int | None = None
     event_type: str
     details: dict[str, Any] = Field(default_factory=dict)
-    # NOT: şifreler ajanda maskelenir (Bölüm 20.2). details içinde 'password' alanı OLMAZ.
+    # NOTE: passwords are masked in the agent (Section 20.2). details NEVER contains 'password'.
 
 
 class NormalizedEvent(RawEvent):
     ip_class: IPClass
     received_at: datetime
-    sensor_zone: str          # sensör KAYDINDAN gelir, olaydan değil
+    sensor_zone: str  # comes from the sensor REGISTRY, never from the event
     sensor_status: SensorStatus
     is_whitelisted: bool = False
     source_confidence: float = 1.0
@@ -91,7 +92,7 @@ class BlockCommand(Base):
     ip: str
     ttl_seconds: int | None = None
     decision_id: UUID | None = None
-    actor: str = "system"          # "system" | "analyst:<ad>"
+    actor: str = "system"  # "system" | "analyst:<username>"
 
 
 class Heartbeat(Base):

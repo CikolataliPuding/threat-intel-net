@@ -1,8 +1,9 @@
-"""Sensör parser'ları — normalizasyon SINIRDA yapılır (ADR-013).
+"""Sensor parsers — normalization happens AT THE EDGE (ADR-013).
 
-Yeni sensör türü = yeni parser; motor kodu DEĞİŞMEZ.
-Şifreler burada maskelenir (Bölüm 20.2), asla ham gönderilmez.
+New sensor type = new parser; engine code does NOT change.
+Passwords are masked here (Section 20.2) and never sent raw.
 """
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -15,4 +16,4 @@ class Parser(ABC):
 
     @abstractmethod
     def parse(self, line: str) -> RawEvent | None:
-        """Log satırını RawEvent'e çevirir; ilgisiz satırlar için None döner."""
+        """Converts a log line to a RawEvent; returns None for irrelevant lines."""
