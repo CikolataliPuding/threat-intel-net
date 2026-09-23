@@ -20,9 +20,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import json
 import http.client
-import socket
+import json
 import ssl
 import subprocess
 import sys
@@ -1082,7 +1081,7 @@ class Api:
                 sent = True
                 resp = conn.getresponse()
                 raw = resp.read()
-            except (OSError, http.client.HTTPException, socket.timeout) as exc:
+            except (TimeoutError, OSError, http.client.HTTPException) as exc:
                 self._reset()
                 if wait_s is None or (sent and not safe_retry):
                     raise RetryableSendError(str(exc), sent=sent) from exc
@@ -1161,8 +1160,10 @@ def issue_body(card: Card) -> str:
     first, last = card.weeks
     wk = f"W{first}" if first == last else f"W{first}-{last}"
     lines = [
-        f"**Spec:** {card.spec} · **Owner:** {ROLES[card.role]} · **Target:** {wk} "
-        f"({start} → {end}) · **Priority:** {card.priority}",
+        (
+            f"**Spec:** {card.spec} · **Owner:** {ROLES[card.role]} · **Target:** {wk} "
+            f"({start} → {end}) · **Priority:** {card.priority}"
+        ),
         "",
     ]
     if card.scope:
