@@ -1,7 +1,6 @@
 # Shared contracts and architecture decisions require the team lead's approval (PROJECT_SPEC Section 30.1)
-# !!! Replace @team-lead with the team lead's REAL GitHub username.
-# !!! Also enable Settings > Branches > main > "Require review from Code Owners";
-# !!! otherwise this file enforces nothing.
-/shared/        @team-lead
-/policy/        @team-lead
-/docs/adr/      @team-lead
+# Enforced via Settings > Branches > main > "Require review from Code Owners".
+/shared/        @CikolataliPuding
+/policy/        @CikolataliPuding
+/docs/adr/      @CikolataliPuding
+/.github/       @CikolataliPuding
