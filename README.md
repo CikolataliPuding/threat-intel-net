@@ -1,26 +1,28 @@
-# Dağıtık ve Otonom Tehdit İstihbarat Ağı
+# Distributed and Autonomous Threat Intelligence Network
 
-Honeypot sensörlerinden gelen olayları toplayan, dış tehdit istihbaratıyla zenginleştiren,
-güven skoru üretip kademeli karar veren (otomatik / analist onaylı / izleme) ve sınır
-güvenlik duvarında süreli engelleme uygulayan olay güdümlü bir sistem.
+An event-driven system that collects events from honeypot sensors, enriches them with external
+threat intelligence, produces a confidence score, makes a tiered decision (automatic /
+analyst-approved / monitor / alert) and applies time-limited blocks on the perimeter firewall.
 
-## Belgeler
-| Belge | İçerik |
+## Documents
+| Document | Content |
 |---|---|
-| `docs/tehdit-istihbarat-agi-proje-plani.md` | Kapsam, zaman planı, riskler |
-| `docs/PROJECT_SPEC.md` | Teknik spesifikasyon — **tek doğruluk kaynağı** |
-| `docs/TAKIM_KAPTANI_REHBERI.md` | Takım yönetimi |
-| `AGENTS.md` | AI kodlama ajanları için kurallar |
-| `docs/adr/` | Mimari karar kayıtları |
+| `docs/PROJECT_PLAN.md` | Scope, schedule, risks |
+| `docs/PROJECT_SPEC.md` | Technical specification — **single source of truth** |
+| `docs/TEAM_LEAD_GUIDE.md` | Team management |
+| `AGENTS.md` | Rules for AI coding agents (copy of the spec) |
+| `docs/adr/` | Architecture decision records |
+| `docs/backlog.md` | Out-of-scope / deferred ideas |
 
-## Hızlı başlangıç
+## Quick start
 ```bash
-cp .env.example .env     # anahtarları doldur; .env asla commit edilmez
-make install             # geliştirme bağımlılıkları
-make test                # birim + sözleşme testleri
-make up                  # tüm sistemi ayağa kaldır (bileşenler tamamlandıkça)
+cp .env.example .env     # fill in keys; .env is never committed
+make install             # development dependencies (root + shared + engine)
+make lint                # ruff, black, mypy
+make test                # unit + contract tests
+make up                  # start the whole system (as components are completed)
 ```
 
-## Durum
-İskelet. Kodda `TODO(spec: Bölüm X)` işaretleri, spesifikasyonun ilgili bölümüne göre doldurulacak yerleri gösterir.
-Sahiplik dağılımı için `docs/PROJECT_SPEC.md` Bölüm 33.
+## Status
+Skeleton. `TODO(spec: Section X)` markers in the code point to where the corresponding section
+of the specification must be implemented. Ownership: `docs/PROJECT_SPEC.md` Section 33.

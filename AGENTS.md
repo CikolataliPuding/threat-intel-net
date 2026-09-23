@@ -1,224 +1,226 @@
-# PROJECT_SPEC — Dağıtık ve Otonom Tehdit İstihbarat Ağı
+# PROJECT_SPEC — Distributed and Autonomous Threat Intelligence Network
 
-> **Bu belge kimin için?** Proje ekibi ve ekibin kullandığı AI kodlama ajanları için tek doğruluk kaynağıdır (single source of truth).
-> Kapsam, amaç ve zaman planı için `tehdit-istihbarat-agi-proje-plani.md` belgesine bakın. Bu belge **ne** yapılacağını gereksinim düzeyinde, **nasıl** yapılacağını tasarım düzeyinde anlatır.
+> **Who is this document for?** It is the single source of truth for the project team and the AI coding agents the team uses.
+> For scope, goals and schedule see `PROJECT_PLAN.md`. This document describes **what** will be built at the requirements level and **how** it will be built at the design level.
 >
-> **AI ajanları için:** Bu dosyayı depo kökünde `AGENTS.md` / `CLAUDE.md` olarak da kopyalayabilirsiniz. Kod yazmadan önce [Bölüm 34 — AI Ajanları İçin Kurallar](#34-ai-ajanları-için-kurallar) kısmını okuyun.
+> **For AI agents:** This file can also be copied to the repository root as `AGENTS.md` / `CLAUDE.md`. Before writing code, read [Section 34 — Rules for AI Agents](#34-rules-for-ai-agents).
 
-| Sürüm | Tarih | Değişiklik |
+| Version | Date | Change |
 |---|---|---|
-| 1.0 | 2026-09-22 | İlk teknik spesifikasyon |
-| 2.0 | 2026-09-22 | Paydaşlar, numaralı gereksinimler, kullanım durumları, C4, sensör bölgeleri ve yaşam döngüsü, canlı konfigürasyon ve kesintisiz evrim, STRIDE tehdit modeli, veri koruma, hata modları, gözlemlenebilirlik, kapasite, ATAM, izlenebilirlik matrisi, test stratejisi, geliştirme süreci, demo senaryosu, alternatif ürünler |
+| 1.0 | 2026-09-22 | Initial technical specification |
+| 2.0 | 2026-09-22 | Stakeholders, numbered requirements, use cases, C4, sensor zones and lifecycle, hot configuration and uninterrupted evolution, STRIDE threat model, data protection, failure modes, observability, capacity, ATAM, traceability matrix, test strategy, development process, demo scenario, alternative products |
+| 2.1 | 2026-09-23 | Section 20.2 short-password rule and empty HMAC key; Section 8 `tools/` contents; Section 36 new open decisions |
+| 2.2 | 2026-09-23 | English translation (section numbers unchanged); document files renamed to `PROJECT_PLAN.md` and `TEAM_LEAD_GUIDE.md` |
 
-### Bu belge nasıl okunur?
+### How to read this document
 
-| Okuyucu | Önce okuyun |
+| Reader | Read first |
 |---|---|
-| Ders yürütücüsü / değerlendirici | 3, 4, 7, 27, 28, 35 |
-| Takım lideri / mimar | 3, 4, 13, 17, 18, 27, 28 |
-| Altyapı ve sensörler | 9, 11, 12, 18, 21, 22 |
-| Zenginleştirme ve veri | 10, 13.2, 15, 19, 20, 21 |
-| Panel, test ve demo | 5, 16, 26, 29, 31 |
-| AI kodlama ajanı | 34 → ilgili bileşen bölümü → 10 (şemalar) → 29 (testler) |
+| Course instructor / evaluator | 3, 4, 7, 27, 28, 35 |
+| Team lead / architect | 3, 4, 13, 17, 18, 27, 28 |
+| Infrastructure and sensors | 9, 11, 12, 18, 21, 22 |
+| Enrichment and data | 10, 13.2, 15, 19, 20, 21 |
+| Panel, testing and demo | 5, 16, 26, 29, 31 |
+| AI coding agent | 34 → relevant component section → 10 (schemas) → 29 (tests) |
 
-## İçindekiler
+## Contents
 
-1. Tek Paragrafta Proje · 2. Sözlük · 3. Paydaşlar ve Kaygılar · 4. Gereksinimler · 5. Kullanım Durumları · 6. Teknoloji Yığını · 7. Mimari Görünümler (C4 ve 4+1) · 8. Depo Yapısı · 9. Ağ, Dağıtım ve Sensör Bölgeleri · 10. Veri Sözleşmeleri · 11. Mesajlaşma · 12. Sensör Yaşam Döngüsü · 13. Analiz Hattı · 14. Aksiyon Ajanı · 15. Veritabanı Şeması · 16. Panel · 17. Konfigürasyon Referansı · 18. Evrim ve Kesintisiz Değişiklik · 19. Sistemin Güvenliği (STRIDE) · 20. Veri Koruma ve Saklama · 21. Hata Modları · 22. Gözlemlenebilirlik · 23. Kapasite Varsayımları · 24. Diyagramlar · 25. Opsiyonel `auth_log` Sensörü · 26. Kalite Senaryoları ve Ölçüm · 27. ATAM Analizi · 28. İzlenebilirlik Matrisi · 29. Test Stratejisi · 30. Geliştirme Süreci · 31. Demo Senaryosu · 32. Alternatif Çözümlerle Karşılaştırma · 33. Ekip Rolleri · 34. AI Ajanları İçin Kurallar · 35. ADR Şablonu ve Listesi · 36. Açık Kararlar
-
----
-
-## 1. Tek Paragrafta Proje
-
-Laboratuvar ortamındaki bir ağa dağıtılmış honeypot sensörleri (sahte SSH/HTTP servisleri), saldırganların etkileşimlerini yakalar ve standart bir olay formatında RabbitMQ'ya yayınlar. Merkezi analiz motoru bu olayları **Normalizasyon → Zenginleştirme → Puanlama → Karar** hattından geçirir. Zenginleştirme adımında IP adresleri dış tehdit istihbaratı kaynaklarında (AbuseIPDB, VirusTotal) sorgulanır ve sonuçlar Redis'te önbelleğe alınır. Puanlama adımı 0–100 arası bir güven skoru üretir. Karar adımı skora göre IP'yi otomatik engeller (süreli), analist onayına gönderir ya da yalnızca izler. Engelleme, sınır geçidindeki `ipset`/`iptables` kuralıyla uygulanır. Analistler her şeyi web panelinden canlı izler ve müdahale eder. Her karar, gerekçesiyle birlikte denetim kaydına yazılır. Sensörler kendilerini heartbeat ile kaydeder ve yeni sensörler karantinada başlar; iç ağdaki sensörlerden gelen tespitler engelleme yerine yüksek öncelikli alarm üretir. Politika canlı yüklenir, motor kademeli güncellenir; böylece sistem bakıma alınmadan genişletilebilir.
+1. The Project in One Paragraph · 2. Glossary · 3. Stakeholders and Concerns · 4. Requirements · 5. Use Cases · 6. Technology Stack · 7. Architectural Views (C4 and 4+1) · 8. Repository Structure · 9. Network, Deployment and Sensor Zones · 10. Data Contracts · 11. Messaging · 12. Sensor Lifecycle · 13. Analysis Pipeline · 14. Action Agent · 15. Database Schema · 16. Panel · 17. Configuration Reference · 18. Evolution and Uninterrupted Change · 19. System Security (STRIDE) · 20. Data Protection and Retention · 21. Failure Modes · 22. Observability · 23. Capacity Assumptions · 24. Diagrams · 25. Optional `auth_log` Sensor · 26. Quality Scenarios and Measurement · 27. ATAM Analysis · 28. Traceability Matrix · 29. Test Strategy · 30. Development Process · 31. Demo Scenario · 32. Comparison with Alternative Solutions · 33. Team Roles · 34. Rules for AI Agents · 35. ADR Template and List · 36. Open Decisions
 
 ---
 
-## 2. Sözlük
+## 1. The Project in One Paragraph
 
-| Terim | Anlamı |
+Honeypot sensors (fake SSH/HTTP services) deployed in a lab network capture attacker interactions and publish them to RabbitMQ in a standard event format. The central analysis engine passes these events through a **Normalization → Enrichment → Scoring → Decision** pipeline. In the enrichment step, IP addresses are looked up in external threat intelligence sources (AbuseIPDB, VirusTotal) and the results are cached in Redis. The scoring step produces a confidence score between 0 and 100. Based on the score, the decision step automatically blocks the IP (time-limited), sends it for analyst approval, or only monitors it. Blocking is enforced with an `ipset`/`iptables` rule on the perimeter gateway. Analysts watch everything live from a web panel and intervene. Every decision is written to the audit log together with its rationale. Sensors register themselves via heartbeat and new sensors start in quarantine; detections from sensors in the internal network produce a high-priority alert instead of a block. Policy is hot-reloaded and the engine is updated with rolling updates, so the system can be extended without taking it down for maintenance.
+
+---
+
+## 2. Glossary
+
+| Term | Meaning |
 |---|---|
-| Sensör | Olay üreten her kaynak. Birincil: honeypot. İkincil (opsiyonel): gerçek sunucu kimlik doğrulama logu |
-| Honeypot | Meşru kullanıcının erişmesi beklenmeyen sahte servis. Her etkileşim şüphelidir |
-| Olay (Event) | Sensörün ürettiği tek bir gözlem (bağlantı, başarısız giriş, komut, dosya indirme...) |
-| Gösterge (Indicator / IoC) | Olayların toplandığı tehdit varlığı. Bu projede **kaynak IP adresi** |
-| Zenginleştirme | Göstergeye dış/iç bağlam ekleme (itibar, ülke, ISP, geçmiş görülme) |
-| Güven skoru | 0–100 arası, göstergenin kötü niyetli olma güveni |
-| Karar | Skora göre seçilen yol: `AUTO_BLOCK`, `PENDING_APPROVAL`, `MONITOR` |
-| TTL | Engellemenin geçerlilik süresi; bitince engel otomatik kalkar |
-| Beyaz liste | Asla engellenmeyecek IP/CIDR listesi. Statik kısmı yalnızca `policy.yaml`'dan, dinamik kısmı panelden yönetilir |
-| Bölge (zone) | Sensörün ağdaki konumu: `dmz` veya `internal`. Karar davranışını belirler |
-| Heartbeat | Sensörün 30 sn'de bir gönderdiği "yaşıyorum" mesajı; kayıt ve sağlık takibi için |
-| Karantina | Yeni veya meta verisi değişmiş sensörün, yönetici onayına kadar puana etkisiz olduğu durum |
-| `ALERT` | İç bölge tespitlerinde engelleme yerine üretilen yüksek öncelikli alarm kararı |
-| Politika sürümü | `policy.yaml`'ın sürüm numarası; her karar hangi sürümle verildiğini taşır |
-| Kademeli güncelleme | Motor örneklerinin sırayla güncellenmesi; en az biri her zaman çalışır |
+| Sensor | Any event-producing source. Primary: honeypot. Secondary (optional): a real server's authentication log |
+| Honeypot | A decoy service that legitimate users are not expected to access. Every interaction is suspicious |
+| Event | A single observation produced by a sensor (connection, failed login, command, file download...) |
+| Indicator (IoC) | The threat entity events are aggregated on. In this project: the **source IP address** |
+| Enrichment | Adding external/internal context to an indicator (reputation, country, ISP, previous sightings) |
+| Confidence score | 0–100, the confidence that the indicator is malicious |
+| Decision | The path chosen based on the score: `AUTO_BLOCK`, `PENDING_APPROVAL`, `MONITOR` |
+| TTL | The validity period of a block; when it expires the block is lifted automatically |
+| Whitelist | IP/CIDR list that is never blocked. The static part is managed only in `policy.yaml`, the dynamic part from the panel |
+| Zone | The sensor's location in the network: `dmz` or `internal`. Determines decision behavior |
+| Heartbeat | The "I'm alive" message a sensor sends every 30 s; used for registration and health tracking |
+| Quarantine | The state in which a new sensor, or one whose metadata changed, has no effect on scoring until an administrator approves it |
+| `ALERT` | High-priority alert decision produced for internal-zone detections instead of a block |
+| Policy version | The version number of `policy.yaml`; every decision carries the version it was made with |
+| Rolling update | Updating engine instances one at a time; at least one is always running |
 
 ---
 
-## 3. Paydaşlar ve Kaygılar
+## 3. Stakeholders and Concerns
 
-ISO/IEC/IEEE 42010 yaklaşımıyla: her paydaşın kaygısı, onu karşılayan kalite özelliği ve mimari unsur.
+Following ISO/IEC/IEEE 42010: each stakeholder's concern, the quality attribute that addresses it, and the architectural element.
 
-| Paydaş | Rol | Temel kaygılar | Karşılayan kalite özellikleri | Mimari karşılık |
+| Stakeholder | Role | Main concerns | Addressing quality attributes | Architectural response |
 |---|---|---|---|---|
-| CISO / BT müdürü | Ekonomik alıcı | Mesai dışı koruma, maliyet, riskin raporlanabilmesi | Performans, erişilebilirlik | Otomatik kademeli karar (ADR-004), tespit→engel metriği (Bölüm 22) |
-| SOC analisti | Son kullanıcı | Alarm yorgunluğu, otomasyona güvenebilme, hızlı müdahale | İzlenebilirlik, doğruluk, kullanılabilirlik | Skor kırılımı, onay kuyruğu, tek tıkla engel kaldırma (Bölüm 16) |
-| Ağ / sistem yöneticisi | İşletmeci | Güvenlik duvarına dışarıdan kural yazılması, geri alınabilirlik, kendi altyapısının engellenmemesi | Doğruluk, güvenlik | Beyaz liste (statik + dinamik), TTL (ADR-005), dry-run adaptörü, derinlemesine savunma (Bölüm 14) |
-| Sensör / güvenlik mühendisi | Sensör yöneticisi | Yeni sensörü sistemi durdurmadan eklemek, sensör sağlığı | Değiştirilebilirlik, değişiklik sırasında erişilebilirlik | Sensör kaydı ve karantina (ADR-009), sınırda normalizasyon (ADR-013), durumsuz motor (ADR-012) |
-| Uyum / KVKK sorumlusu | Denetleyici | Kişisel veri, saklama süreleri, erişim | Gizlilik, denetlenebilirlik | Şifre maskeleme, saklama politikası (Bölüm 20), değiştirilemez denetim kaydı (ADR-014) |
-| Geliştirme ekibi ve AI ajanları | Geliştirici | Anlaşılabilirlik, test edilebilirlik, net sözleşmeler | Test edilebilirlik, değiştirilebilirlik | Ortak şemalar (Bölüm 10), ajan kuralları (Bölüm 34), test stratejisi (Bölüm 29) |
-| Ders yürütücüsü | Değerlendirici | Kararların gerekçelendirilmesi, takasların açıklığı | — | ADR seti (Bölüm 35), ATAM (Bölüm 27), izlenebilirlik matrisi (Bölüm 28) |
-| MSSP (gelecek) | Potansiyel alıcı | Çok müşterili yönetim, müşteriler arası istihbarat paylaşımı | Ölçeklenebilirlik, çok kiracılık | Kapsam dışı; gelecek çalışma |
+| CISO / IT manager | Economic buyer | After-hours protection, cost, reportable risk | Performance, availability | Automatic tiered decision (ADR-004), detection→block metric (Section 22) |
+| SOC analyst | End user | Alert fatigue, trusting automation, fast response | Traceability, correctness, usability | Score breakdown, approval queue, one-click unblock (Section 16) |
+| Network / system administrator | Operator | Rules written to the firewall from outside, reversibility, not blocking own infrastructure | Correctness, security | Whitelist (static + dynamic), TTL (ADR-005), dry-run adapter, defense in depth (Section 14) |
+| Sensor / security engineer | Sensor administrator | Adding a new sensor without stopping the system, sensor health | Modifiability, availability during change | Sensor registry and quarantine (ADR-009), normalization at the edge (ADR-013), stateless engine (ADR-012) |
+| Compliance / KVKK (Turkish Personal Data Protection Law) officer | Auditor | Personal data, retention periods, access | Privacy, auditability | Password masking, retention policy (Section 20), immutable audit log (ADR-014) |
+| Development team and AI agents | Developer | Understandability, testability, clear contracts | Testability, modifiability | Shared schemas (Section 10), agent rules (Section 34), test strategy (Section 29) |
+| Course instructor | Evaluator | Justified decisions, explicit trade-offs | — | ADR set (Section 35), ATAM (Section 27), traceability matrix (Section 28) |
+| MSSP (future) | Potential buyer | Multi-customer management, cross-customer intelligence sharing | Scalability, multi-tenancy | Out of scope; future work |
 
 ---
 
-## 4. Gereksinimler
+## 4. Requirements
 
-Öncelikler MoSCoW yöntemiyle verilmiştir: **M**ust, **S**hould, **C**ould, **W**on't (bu sürümde yok).
+Priorities use the MoSCoW method: **M**ust, **S**hould, **C**ould, **W**on't (not in this version).
 
-### 4.1 Fonksiyonel Gereksinimler
+### 4.1 Functional Requirements
 
-| No | Gereksinim | Öncelik |
+| No | Requirement | Priority |
 |---|---|---|
-| FR-01 | Honeypot sensörleri SSH ve HTTP etkileşimlerini yakalayıp `RawEvent` üretmelidir | M |
-| FR-02 | Sensör ajanı olayları mesaj aracısına yayınlamalı; aracı erişilemezse olayları yerel diskte tamponlayıp sonra göndermelidir | M |
-| FR-03 | Sensörler kendilerini periyodik heartbeat ile kaydetmeli; sistem sensörleri otomatik tanımalıdır | M |
-| FR-04 | İlk kez görülen sensör karantinada başlamalı; yönetici onayına kadar olayları puana etki etmemelidir | M |
-| FR-05 | Olaylar doğrulanmalı, normalleştirilmeli ve yinelenen olaylar elenmelidir | M |
-| FR-06 | Genel (public) IP'ler dış istihbarat kaynaklarıyla zenginleştirilmeli; özel IP'ler asla dışarı gönderilmemelidir | M |
-| FR-07 | Dış istihbarat çağrıları önbellek, hız sınırlayıcı ve devre kesici ile korunmalıdır | M |
-| FR-08 | Her gösterge için 0–100 arası güven skoru ve bileşen kırılımı hesaplanmalıdır | M |
-| FR-09 | Skora ve sensör bölgesine göre `AUTO_BLOCK`, `PENDING_APPROVAL`, `ALERT` veya `MONITOR` kararı verilmelidir | M |
-| FR-10 | Beyaz listedeki adresler hiçbir koşulda engellenmemelidir | M |
-| FR-11 | Engellemeler süreli (TTL) olmalı; tekrar eden saldırganlarda süre artmalıdır | M |
-| FR-12 | Analist bekleyen kararları onaylayabilmeli/reddedebilmeli, manuel engel ekleyip kaldırabilmelidir | M |
-| FR-13 | Panel canlı olay akışı, gösterge detayı ve sistem sağlığı sunmalıdır | M |
-| FR-14 | Tüm kararlar ve aksiyonlar değiştirilemez denetim kaydına yazılmalıdır | M |
-| FR-15 | Politika konfigürasyonu sistemi yeniden başlatmadan yüklenebilmelidir | S |
-| FR-16 | İç bölgedeki honeypot tespitleri engelleme yerine yüksek öncelikli alarm üretmelidir | S |
-| FR-17 | Heartbeat'i kesilen sensör için "çevrimdışı" alarmı üretilmelidir | S |
-| FR-18 | Gerçek API entegrasyonunu göstermek için replay demo modu bulunmalıdır | S |
-| FR-19 | Gerçek sunucu kimlik doğrulama logu ikincil sensör olarak eklenebilmelidir (`auth_log`) | C |
-| FR-20 | İç ağ makinelerinin izolasyonu | W |
-| FR-21 | Çok kiracılı (multi-tenant) yapı | W |
-| FR-22 | Makine öğrenmesi tabanlı puanlama | W |
+| FR-01 | Honeypot sensors must capture SSH and HTTP interactions and produce `RawEvent`s | M |
+| FR-02 | The sensor agent must publish events to the message broker; if the broker is unreachable it must buffer events on local disk and send them later | M |
+| FR-03 | Sensors must register themselves with periodic heartbeats; the system must recognize sensors automatically | M |
+| FR-04 | A sensor seen for the first time must start in quarantine; its events must not affect scoring until an administrator approves it | M |
+| FR-05 | Events must be validated, normalized and deduplicated | M |
+| FR-06 | Public IPs must be enriched with external intelligence sources; private IPs must never be sent out | M |
+| FR-07 | External intelligence calls must be protected by a cache, a rate limiter and a circuit breaker | M |
+| FR-08 | A 0–100 confidence score and a component breakdown must be computed for every indicator | M |
+| FR-09 | An `AUTO_BLOCK`, `PENDING_APPROVAL`, `ALERT` or `MONITOR` decision must be made based on score and sensor zone | M |
+| FR-10 | Whitelisted addresses must never be blocked under any condition | M |
+| FR-11 | Blocks must be time-limited (TTL); the duration must increase for repeat offenders | M |
+| FR-12 | Analysts must be able to approve/reject pending decisions and add or remove manual blocks | M |
+| FR-13 | The panel must provide a live event stream, indicator detail and system health | M |
+| FR-14 | All decisions and actions must be written to an immutable audit log | M |
+| FR-15 | Policy configuration must be loadable without restarting the system | S |
+| FR-16 | Honeypot detections in the internal zone must produce a high-priority alert instead of a block | S |
+| FR-17 | An "offline" alert must be raised for a sensor whose heartbeat stops | S |
+| FR-18 | A replay demo mode must exist to show real API integration | S |
+| FR-19 | A real server's authentication log can be added as a secondary sensor (`auth_log`) | C |
+| FR-20 | Isolation of internal network machines | W |
+| FR-21 | Multi-tenant structure | W |
+| FR-22 | Machine-learning-based scoring | W |
 
-### 4.2 Fonksiyonel Olmayan Gereksinimler
+### 4.2 Non-Functional Requirements
 
-| No | Kalite özelliği | Gereksinim | Ölçüm (Bölüm 26) |
+| No | Quality attribute | Requirement | Measurement (Section 26) |
 |---|---|---|---|
-| NFR-01 | Performans | Tespit→engel süresi ortalama < 10 sn, p95 < 15 sn | QS-01 |
-| NFR-02 | Hata toleransı | Analiz motoru 5 dk kapalı kaldığında olay kaybı sıfır | QS-02 |
-| NFR-03 | Doğruluk | Beyaz listedeki adres için sıfır engel; yalnızca `auth_log` sinyaliyle asla `AUTO_BLOCK` | QS-03 |
-| NFR-04 | Ölçeklenebilirlik | Sensör sayısı 3'ten 10'a kod değişikliği olmadan çıkabilmeli | QS-04 |
-| NFR-05 | Genişletilebilirlik | Yeni istihbarat kaynağı yalnızca yeni bir adaptör sınıfıyla eklenebilmeli | QS-05 |
-| NFR-06 | Değişiklik sırasında erişilebilirlik | Saldırı altındayken yeni sensör türü eklenmesi ve motor güncellenmesi sırasında olay kaybı ve işleme kesintisi sıfır | QS-06 |
-| NFR-07 | Dış bağımlılık dayanıklılığı | Dış istihbarat servisi çöktüğünde hat durmamalı | QS-07 |
-| NFR-08 | İzlenebilirlik | Her engel kararı olaydan aksiyona kadar geriye doğru izlenebilmeli | QS-08 |
-| NFR-09 | Güvenlik | Yetkisiz ya da karantinadaki sensörün olayları engelleme kararına yol açamamalı | QS-09 |
-| NFR-10 | Güvenlik | Tek bir `connection` olayı veya yalnızca kötü itibar, bir IP'yi engelletmeye yetmemeli (spoofing ve itibar zehirlemesine karşı) | QS-10 |
-| NFR-11 | Gizlilik | Yakalanan şifreler hiçbir yerde açık metin saklanmamalı | QS-11 |
-| NFR-12 | Kapasite | 200 olay/sn sürekli ve 60 sn boyunca 1000 olay/sn tepe yük kayıpsız işlenmeli | QS-12 |
-| NFR-13 | Kullanılabilirlik | Analist bir kararın gerekçesine en fazla 2 tıklamada ulaşabilmeli | Kullanıcı testi |
-| NFR-14 | Test edilebilirlik | Tüm dış bağımlılıklar mock'lanabilmeli; çekirdek modüllerde birim test kapsamı ≥ %70 | CI raporu |
+| NFR-01 | Performance | Detection→block time mean < 10 s, p95 < 15 s | QS-01 |
+| NFR-02 | Fault tolerance | Zero event loss when the analysis engine is down for 5 min | QS-02 |
+| NFR-03 | Correctness | Zero blocks for whitelisted addresses; never `AUTO_BLOCK` on an `auth_log` signal alone | QS-03 |
+| NFR-04 | Scalability | The number of sensors can go from 3 to 10 without code changes | QS-04 |
+| NFR-05 | Extensibility | A new intelligence source can be added with only a new adapter class | QS-05 |
+| NFR-06 | Availability during change | Zero event loss and zero processing interruption while adding a new sensor type and updating the engine under attack | QS-06 |
+| NFR-07 | External dependency resilience | The pipeline must not stop when an external intelligence service fails | QS-07 |
+| NFR-08 | Traceability | Every block decision must be traceable back from action to event | QS-08 |
+| NFR-09 | Security | Events from an unauthorized or quarantined sensor must not lead to a block decision | QS-09 |
+| NFR-10 | Security | A single `connection` event or bad reputation alone must not be enough to block an IP (against spoofing and reputation poisoning) | QS-10 |
+| NFR-11 | Privacy | Captured passwords must never be stored in plaintext anywhere | QS-11 |
+| NFR-12 | Capacity | 200 events/s sustained and a peak of 1000 events/s for 60 s must be processed without loss | QS-12 |
+| NFR-13 | Usability | An analyst must reach the rationale of a decision in at most 2 clicks | User test |
+| NFR-14 | Testability | All external dependencies must be mockable; unit test coverage ≥ 70% in core modules | CI report |
 
 ---
 
-## 5. Kullanım Durumları
+## 5. Use Cases
 
-**Aktörler:** Saldırgan (dolaylı; sistemi kullanmaz, tetikler), Sensör, SOC Analisti, Yönetici (admin), Dış İstihbarat Servisi, Güvenlik Duvarı, Zamanlayıcı (TTL ve zaman aşımları).
+**Actors:** Attacker (indirect; does not use the system, triggers it), Sensor, SOC Analyst, Administrator (admin), External Intelligence Service, Firewall, Scheduler (TTL and timeouts).
 
-| No | Kullanım durumu | Birincil aktör | İlgili FR |
+| No | Use case | Primary actor | Related FR |
 |---|---|---|---|
-| UC-01 | Saldırı etkileşimini kaydet | Sensör | FR-01, 02, 05 |
-| UC-02 | Tehdidi otomatik engelle | Sensör (tetikleyici) | FR-06–11 |
-| UC-03 | Onay bekleyen kararı değerlendir | Analist | FR-12 |
-| UC-04 | Manuel engelle / engeli kaldır | Analist | FR-12 |
-| UC-05 | Gösterge geçmişini ve karar gerekçesini incele | Analist | FR-13, 14 |
-| UC-06 | Beyaz listeyi yönet | Yönetici | FR-10 |
-| UC-07 | Yeni sensör ekle ve onayla | Yönetici | FR-03, 04 |
-| UC-08 | Politika konfigürasyonunu güncelle | Yönetici | FR-15 |
-| UC-09 | Engelin süresinin dolması | Zamanlayıcı | FR-11 |
-| UC-10 | Sistem ve sensör sağlığını izle | Analist | FR-13, 17 |
-| UC-11 | İç ağ tespitine müdahale et | Analist | FR-16 |
+| UC-01 | Record an attack interaction | Sensor | FR-01, 02, 05 |
+| UC-02 | Automatically block a threat | Sensor (trigger) | FR-06–11 |
+| UC-03 | Evaluate a pending decision | Analyst | FR-12 |
+| UC-04 | Manually block / unblock | Analyst | FR-12 |
+| UC-05 | Inspect indicator history and decision rationale | Analyst | FR-13, 14 |
+| UC-06 | Manage the whitelist | Administrator | FR-10 |
+| UC-07 | Add and approve a new sensor | Administrator | FR-03, 04 |
+| UC-08 | Update the policy configuration | Administrator | FR-15 |
+| UC-09 | Block expiry | Scheduler | FR-11 |
+| UC-10 | Monitor system and sensor health | Analyst | FR-13, 17 |
+| UC-11 | Respond to an internal-network detection | Analyst | FR-16 |
 
-### UC-02: Tehdidi otomatik engelle
+### UC-02: Automatically block a threat
 
-- **Ön koşul:** Sensör `ACTIVE` durumda; aksiyon ajanı ve gateway çalışıyor.
-- **Tetikleyici:** Bir sensörden gelen olay, göstergenin skorunu yüksek eşiğin üzerine çıkarır.
-- **Ana akış:**
-  1. Sensör olayı yakalar, ajan `RawEvent` olarak yayınlar.
-  2. Motor olayı normalleştirir, sensör kaydından bölgeyi ve durumu alır.
-  3. Motor IP'yi zenginleştirir (önbellek → iç kaynaklar → AbuseIPDB → gerekirse VirusTotal).
-  4. Motor skoru hesaplar; skor ≥ 80 ve bölge `dmz`.
-  5. Motor kararı kırılımıyla kaydeder, `BlockCommand` yayınlar.
-  6. Aksiyon ajanı beyaz listeyi tekrar kontrol eder, `ipset`'e TTL ile ekler.
-  7. Panel canlı akışta engeli gösterir; denetim kaydı yazılır.
-- **Alternatif akışlar:**
-  - 3a. Dış servis erişilemez → `completeness=partial`, skor kalan bileşenlerle hesaplanır.
-  - 4a. Skor 50–79 → UC-03'e geçilir.
-  - 4b. Bölge `internal` → `ALERT` üretilir, UC-11'e geçilir.
-  - 6a. IP beyaz listede → aksiyon `skipped_whitelisted`, yöneticiye uyarı (motorda hata var demektir).
-  - 6b. `ipset` komutu başarısız → 3 deneme, sonra `failed` ve alarm.
-- **Son koşul:** IP engelli, `indicators.state = BLOCKED`, denetim kaydında zincir eksiksiz.
+- **Precondition:** The sensor is `ACTIVE`; the action agent and the gateway are running.
+- **Trigger:** An event from a sensor pushes the indicator's score above the high threshold.
+- **Main flow:**
+  1. The sensor captures the event; the agent publishes it as a `RawEvent`.
+  2. The engine normalizes the event and takes the zone and status from the sensor registry.
+  3. The engine enriches the IP (cache → internal sources → AbuseIPDB → VirusTotal if needed).
+  4. The engine computes the score; score ≥ 80 and zone `dmz`.
+  5. The engine records the decision with its breakdown and publishes a `BlockCommand`.
+  6. The action agent checks the whitelist again and adds the IP to `ipset` with a TTL.
+  7. The panel shows the block in the live stream; the audit log is written.
+- **Alternative flows:**
+  - 3a. External service unreachable → `completeness=partial`, score computed from the remaining components.
+  - 4a. Score 50–79 → continue with UC-03.
+  - 4b. Zone `internal` → `ALERT` is produced, continue with UC-11.
+  - 6a. IP is whitelisted → action `skipped_whitelisted`, warning to the administrator (means there is a bug in the engine).
+  - 6b. `ipset` command fails → 3 retries, then `failed` and an alert.
+- **Postcondition:** IP blocked, `indicators.state = BLOCKED`, audit log chain complete.
 
-### UC-03: Onay bekleyen kararı değerlendir
+### UC-03: Evaluate a pending decision
 
-- **Ön koşul:** `PENDING_APPROVAL` durumunda en az bir karar var; analist oturum açmış.
-- **Ana akış:**
-  1. Analist onay kuyruğunu açar; kararlar skora göre sıralı listelenir.
-  2. Analist bir kararı açar; skor kırılımını, olay zaman çizelgesini ve zenginleştirme sonuçlarını görür.
-  3. Analist "Onayla" der; sistem `actor=analyst:<ad>` ile `BlockCommand` üretir.
-  4. Engel uygulanır, denetim kaydı yazılır.
-- **Alternatif akışlar:**
-  - 3a. Analist reddeder → gösterge `MONITORING`, red gerekçesi zorunlu.
-  - 3b. Analist karar verirken yeni olaylarla skor ≥ 80 olur → sistem otomatik engeller, onay ekranı "zaten engellendi" gösterir.
-  - 3c. Karar 4 saat yanıtsız kalır → `MONITORING`'e düşer ve "zaman aşımı" olarak işaretlenir.
-- **Son koşul:** Karar `approved` / `rejected` / `expired`.
+- **Precondition:** At least one decision is in `PENDING_APPROVAL`; the analyst is logged in.
+- **Main flow:**
+  1. The analyst opens the approval queue; decisions are listed by score.
+  2. The analyst opens a decision and sees the score breakdown, event timeline and enrichment results.
+  3. The analyst clicks "Approve"; the system produces a `BlockCommand` with `actor=analyst:<name>`.
+  4. The block is applied, the audit log is written.
+- **Alternative flows:**
+  - 3a. The analyst rejects → indicator `MONITORING`, a rejection reason is mandatory.
+  - 3b. While the analyst is deciding, new events push the score to ≥ 80 → the system blocks automatically, the approval screen shows "already blocked".
+  - 3c. The decision stays unanswered for 4 hours → drops to `MONITORING` and is marked "timed out".
+- **Postcondition:** Decision `approved` / `rejected` / `expired`.
 
-### UC-07: Yeni sensör ekle ve onayla
+### UC-07: Add and approve a new sensor
 
-- **Ön koşul:** Yönetici oturum açmış.
-- **Ana akış:**
-  1. Yönetici `make sensor-add NAME=ssh-04 TYPE=honeypot_ssh ZONE=dmz` ile sensöre özel kimlik bilgisi üretir.
-  2. Sensör konteyneri bu kimlik bilgisiyle ayağa kaldırılır; diğer hiçbir bileşen yeniden başlatılmaz.
-  3. Sensör ilk heartbeat'ini gönderir; sistem onu `QUARANTINED` olarak kaydeder ve panele bildirim düşer.
-  4. Yönetici panelde sensörün meta verisini ve ilk olaylarını inceler, "Onayla" der.
-  5. Sensör `ACTIVE` olur; sonraki olayları puanlamaya tam ağırlıkla katılır.
-- **Alternatif akışlar:**
-  - 4a. Yönetici reddeder → sensör `REJECTED`, kimlik bilgisi iptal edilir.
-  - 3a. Heartbeat meta verisi kayıttakinden farklı (ör. tür değişmiş) → sensör tekrar `QUARANTINED`.
-- **Son koşul:** Sensör `ACTIVE` veya `REJECTED`; işlem denetim kaydında.
+- **Precondition:** The administrator is logged in.
+- **Main flow:**
+  1. The administrator issues sensor-specific credentials with `make sensor-add NAME=ssh-04 TYPE=honeypot_ssh ZONE=dmz`.
+  2. The sensor container is started with these credentials; no other component is restarted.
+  3. The sensor sends its first heartbeat; the system registers it as `QUARANTINED` and a notification appears on the panel.
+  4. The administrator reviews the sensor's metadata and first events on the panel and clicks "Approve".
+  5. The sensor becomes `ACTIVE`; its subsequent events count toward scoring with full weight.
+- **Alternative flows:**
+  - 4a. The administrator rejects → sensor `REJECTED`, credentials revoked.
+  - 3a. Heartbeat metadata differs from the registry (e.g. type changed) → sensor back to `QUARANTINED`.
+- **Postcondition:** Sensor `ACTIVE` or `REJECTED`; the operation is in the audit log.
 
-### UC-11: İç ağ tespitine müdahale et
+### UC-11: Respond to an internal-network detection
 
-- **Tetikleyici:** `internal` bölgedeki bir honeypot'a temas.
-- **Ana akış:** Sistem skordan bağımsız olarak `ALERT` üretir, panelde en üstte ve kırmızı gösterir. Analist kaynak makineyi belirler ve kurumun olay müdahale prosedürünü başlatır (sistem dışı adım).
-- **Not:** Sınır güvenlik duvarında engelleme içerideki saldırgana etki etmez; iç ağ izolasyonu kapsam dışıdır (FR-20).
+- **Trigger:** Contact with a honeypot in the `internal` zone.
+- **Main flow:** The system produces an `ALERT` regardless of score and shows it at the top of the panel in red. The analyst identifies the source machine and starts the organization's incident response procedure (a step outside the system).
+- **Note:** A block on the perimeter firewall has no effect on an attacker inside; internal isolation is out of scope (FR-20).
 
-### Kullanım durumu diyagramı (PlantUML kaynağı)
+### Use case diagram (PlantUML source)
 
 ```plantuml
 @startuml
 left to right direction
-actor "Sensör" as S
-actor "SOC Analisti" as A
-actor "Yönetici" as Y
-actor "Dış İstihbarat" as TI
-actor "Güvenlik Duvarı" as FW
-actor "Zamanlayıcı" as T
-rectangle "Tehdit İstihbarat Ağı" {
-  usecase "UC-01 Etkileşimi kaydet" as U1
-  usecase "UC-02 Otomatik engelle" as U2
-  usecase "UC-03 Bekleyen kararı değerlendir" as U3
-  usecase "UC-04 Manuel engelle/kaldır" as U4
-  usecase "UC-05 Gerekçeyi incele" as U5
-  usecase "UC-06 Beyaz listeyi yönet" as U6
-  usecase "UC-07 Sensör ekle/onayla" as U7
-  usecase "UC-08 Politikayı güncelle" as U8
-  usecase "UC-09 Engel süresi dolar" as U9
-  usecase "UC-10 Sağlığı izle" as U10
-  usecase "UC-11 İç ağ tespitine müdahale" as U11
+actor "Sensor" as S
+actor "SOC Analyst" as A
+actor "Administrator" as Y
+actor "External Intelligence" as TI
+actor "Firewall" as FW
+actor "Scheduler" as T
+rectangle "Threat Intelligence Network" {
+  usecase "UC-01 Record interaction" as U1
+  usecase "UC-02 Automatic block" as U2
+  usecase "UC-03 Evaluate pending decision" as U3
+  usecase "UC-04 Manual block/unblock" as U4
+  usecase "UC-05 Inspect rationale" as U5
+  usecase "UC-06 Manage whitelist" as U6
+  usecase "UC-07 Add/approve sensor" as U7
+  usecase "UC-08 Update policy" as U8
+  usecase "UC-09 Block expires" as U9
+  usecase "UC-10 Monitor health" as U10
+  usecase "UC-11 Respond to internal detection" as U11
 }
 S --> U1
 U1 ..> U2 : <<include>>
@@ -241,122 +243,122 @@ U9 --> FW
 
 ---
 
-## 6. Teknoloji Yığını
+## 6. Technology Stack
 
-| Katman | Teknoloji | Not |
+| Layer | Technology | Note |
 |---|---|---|
-| Dil | Python 3.12 | Tüm servisler; type hint zorunlu |
-| Veri modelleri | Pydantic v2 | Ortak şemalar `shared/` paketinde |
-| SSH honeypot | Cowrie | JSON log çıktısı (`cowrie.json`) kullanılır |
-| HTTP honeypot | FastAPI ile yazılmış basit sahte panel | Sahte `/admin`, `/wp-login.php`, `/.env` uç noktaları |
-| Mesaj aracısı | RabbitMQ 3.x | Kalıcı (durable) kuyruklar, manuel ack |
-| Önbellek / hız sınırlama | Redis 7 | İtibar önbelleği, token bucket, kayan pencere sayaçları |
-| Veritabanı | PostgreSQL 16 + SQLAlchemy 2 + Alembic | Olaylar, göstergeler, kararlar, denetim kaydı |
+| Language | Python 3.12 | All services; type hints mandatory |
+| Data models | Pydantic v2 | Shared schemas in the `shared/` package |
+| SSH honeypot | Cowrie | JSON log output (`cowrie.json`) is used |
+| HTTP honeypot | Simple fake panel written with FastAPI | Fake `/admin`, `/wp-login.php`, `/.env` endpoints |
+| Message broker | RabbitMQ 3.x | Durable queues, manual ack |
+| Cache / rate limiting | Redis 7 | Reputation cache, token bucket, sliding window counters |
+| Database | PostgreSQL 16 + SQLAlchemy 2 + Alembic | Events, indicators, decisions, audit log |
 | Panel backend | FastAPI (REST + WebSocket) | |
-| Panel frontend | React + Vite (veya sade HTML + HTMX) | Ekip tercihine göre; ADR ile karar verilir |
-| Güvenlik duvarı | Linux `iptables` + `ipset` (gateway konteyneri) | `ipset` yerleşik timeout ile TTL sağlar |
-| Orkestrasyon | Docker Compose | Tek makinede tüm sistem |
-| Test | pytest, pytest-asyncio, testcontainers (opsiyonel) | |
-| Saldırı simülasyonu | Nmap, Hydra, curl script'leri | Yalnızca lab ağı içinde |
-| Gözlemlenebilirlik | Prometheus istemci kütüphanesi (+ opsiyonel Prometheus/Grafana) | Bölüm 22 |
-| HTTP istemci / mock | httpx, respx | Testlerde dış API mock'u |
-| Kod kalitesi | ruff, black, mypy, gitleaks | CI'da zorunlu |
+| Panel frontend | React + Vite (or plain HTML + HTMX) | Team's choice; decided via ADR |
+| Firewall | Linux `iptables` + `ipset` (gateway container) | `ipset`'s built-in timeout provides the TTL |
+| Orchestration | Docker Compose | Whole system on one machine |
+| Testing | pytest, pytest-asyncio, testcontainers (optional) | |
+| Attack simulation | Nmap, Hydra, curl scripts | Only inside the lab network |
+| Observability | Prometheus client library (+ optional Prometheus/Grafana) | Section 22 |
+| HTTP client / mock | httpx, respx | External API mocks in tests |
+| Code quality | ruff, black, mypy, gitleaks | Mandatory in CI |
 | UML | PlantUML, Mermaid | `docs/uml/` |
 
 ---
 
-## 7. Mimari Görünümler (C4 ve 4+1)
+## 7. Architectural Views (C4 and 4+1)
 
-### 7.1 C4 Seviye 1 — Sistem Bağlamı
+### 7.1 C4 Level 1 — System Context
 
 ```mermaid
 flowchart TB
-    ATT[Saldırgan<br/>otomatik tarayıcı, botnet, içeri sızmış aktör]
-    AN[SOC Analisti]
-    ADM[Yönetici]
-    SYS[[Dağıtık ve Otonom<br/>Tehdit İstihbarat Ağı]]
-    TI[Dış Tehdit İstihbaratı<br/>AbuseIPDB, VirusTotal]
-    FW[Sınır Güvenlik Duvarı]
-    NET[Kurum Ağı<br/>gerçek sunucular]
+    ATT[Attacker<br/>automated scanner, botnet, insider]
+    AN[SOC Analyst]
+    ADM[Administrator]
+    SYS[[Distributed and Autonomous<br/>Threat Intelligence Network]]
+    TI[External Threat Intelligence<br/>AbuseIPDB, VirusTotal]
+    FW[Perimeter Firewall]
+    NET[Organization Network<br/>real servers]
 
-    ATT -- honeypot'lara etkileşim --> SYS
-    ATT -. hedefler .-> NET
-    SYS -- IP itibar sorgusu --> TI
-    SYS -- engel / kaldır komutu --> FW
-    FW -- korur --> NET
-    AN -- izler, onaylar, müdahale eder --> SYS
-    ADM -- sensör, beyaz liste, politika yönetimi --> SYS
+    ATT -- interacts with honeypots --> SYS
+    ATT -. targets .-> NET
+    SYS -- IP reputation lookup --> TI
+    SYS -- block / unblock command --> FW
+    FW -- protects --> NET
+    AN -- monitors, approves, responds --> SYS
+    ADM -- manages sensors, whitelist, policy --> SYS
 ```
 
-### 7.2 C4 Seviye 2 — Konteynerler
+### 7.2 C4 Level 2 — Containers
 
-| Konteyner | Teknoloji | Sorumluluk | Durumlu mu? |
+| Container | Technology | Responsibility | Stateful? |
 |---|---|---|---|
-| Honeypot (SSH) | Cowrie | Sahte SSH/Telnet servisi | Kendi log'u |
-| Honeypot (HTTP) | FastAPI | Sahte yönetim paneli ve bilinen zafiyet yolları | Hayır |
-| Sensor Agent | Python | Log takibi, parse, normalizasyon (sınırda), yayın, yerel tampon, heartbeat | Yerel tampon |
-| Mesaj aracısı | RabbitMQ | Olay, karar, aksiyon ve heartbeat iletimi | Evet (kuyruklar) |
-| Analiz Motoru (×2) | Python | Normalizasyon, zenginleştirme, puanlama, karar | **Hayır** (tüm durum Redis/PostgreSQL'de) |
-| Önbellek | Redis | İtibar önbelleği, hız sınırlama, kayan pencereler, devre kesici durumu | Evet (geçici) |
-| Veritabanı | PostgreSQL | Olaylar, göstergeler, kararlar, sensörler, denetim kaydı | Evet (kalıcı) |
-| Aksiyon Ajanı | Python | `BlockCommand` yürütme, TTL takibi | Hayır |
-| Gateway | Linux + iptables/ipset | Sınır güvenlik duvarı simülasyonu | Evet (ipset) |
-| Panel | FastAPI + React/HTMX | REST API, WebSocket, arayüz | Hayır |
-| Metrik toplayıcı (opsiyonel) | Prometheus | Metriklerin toplanması | Evet |
+| Honeypot (SSH) | Cowrie | Fake SSH/Telnet service | Own log |
+| Honeypot (HTTP) | FastAPI | Fake admin panel and known vulnerable paths | No |
+| Sensor Agent | Python | Log tailing, parsing, normalization (at the edge), publishing, local buffer, heartbeat | Local buffer |
+| Message broker | RabbitMQ | Delivery of events, decisions, actions and heartbeats | Yes (queues) |
+| Analysis Engine (×2) | Python | Normalization, enrichment, scoring, decision | **No** (all state in Redis/PostgreSQL) |
+| Cache | Redis | Reputation cache, rate limiting, sliding windows, circuit breaker state | Yes (transient) |
+| Database | PostgreSQL | Events, indicators, decisions, sensors, audit log | Yes (durable) |
+| Action Agent | Python | Executing `BlockCommand`s, TTL tracking | No |
+| Gateway | Linux + iptables/ipset | Perimeter firewall simulation | Yes (ipset) |
+| Panel | FastAPI + React/HTMX | REST API, WebSocket, UI | No |
+| Metrics collector (optional) | Prometheus | Collecting metrics | Yes |
 
-### 7.3 4+1 Görünüm Eşlemesi
+### 7.3 4+1 View Mapping
 
-| Görünüm | Soru | Bu belgedeki karşılığı |
+| View | Question | Where in this document |
 |---|---|---|
-| Senaryo (+1) | Sistem ne için kullanılıyor? | Bölüm 5 kullanım durumları |
-| Mantıksal | Hangi soyutlamalar var? | Bölüm 24.1 sınıf diyagramı, Bölüm 24.3–24.4 durum diyagramları |
-| Süreç | Çalışma zamanında kim kiminle konuşuyor? | Bölüm 24.2 sekans diyagramı, Bölüm 11 mesajlaşma, Bölüm 13 hat |
-| Geliştirme | Kod nasıl organize? | Bölüm 8 depo yapısı, bileşen diyagramı (`docs/uml/`) |
-| Fiziksel | Nerede çalışıyor? | Bölüm 9 topoloji, dağıtım diyagramı (`docs/uml/`) |
+| Scenario (+1) | What is the system used for? | Section 5 use cases |
+| Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams |
+| Process | Who talks to whom at runtime? | Section 24.2 sequence diagram, Section 11 messaging, Section 13 pipeline |
+| Development | How is the code organized? | Section 8 repository structure, component diagram (`docs/uml/`) |
+| Physical | Where does it run? | Section 9 topology, deployment diagram (`docs/uml/`) |
 
-### 7.4 Mimari Stiller
+### 7.4 Architectural Styles
 
-- **Olay güdümlü mimari:** Sensörler ile motor arasında zamansal ve konumsal bağımsızlık.
-- **Pipes and Filters:** Analiz hattı.
-- **Mikroçekirdek / eklenti yapısı:** Adaptörler (istihbarat, güvenlik duvarı), stratejiler (puanlama), parser'lar (sensör).
-- **Katmanlı mimari:** Panel (API → servis → repository).
+- **Event-driven architecture:** Temporal and spatial decoupling between sensors and the engine.
+- **Pipes and Filters:** The analysis pipeline.
+- **Microkernel / plugin structure:** Adapters (intelligence, firewall), strategies (scoring), parsers (sensor).
+- **Layered architecture:** Panel (API → service → repository).
 
 ---
 
-## 8. Depo Yapısı
+## 8. Repository Structure
 
 ```
 threat-intel-net/
-├── AGENTS.md                  # Bu dosyanın kopyası (AI ajanları için)
-├── Makefile                   # Bölüm 30.3
+├── AGENTS.md                  # Copy of this file (for AI agents)
+├── Makefile                   # Section 30.3
 ├── docker-compose.yml
-├── .env.example               # Değişken adları; değerler asla commit edilmez
+├── .env.example               # Variable names; values are never committed
 ├── .github/
-│   ├── workflows/ci.yml       # lint, tip kontrolü, testler, sır taraması
-│   └── CODEOWNERS             # shared/ ve policy/ lider onayı
+│   ├── workflows/ci.yml       # lint, type check, tests, secret scan
+│   └── CODEOWNERS             # shared/ and policy/ require lead approval
 ├── policy/
-│   └── policy.yaml            # Bölüm 17.2 — canlı yeniden yüklenir
+│   └── policy.yaml            # Section 17.2 — hot-reloaded
 ├── shared/
 │   └── threatnet_shared/
 │       ├── schemas.py         # RawEvent, NormalizedEvent, Heartbeat, EnrichmentResult, Decision, BlockCommand
 │       ├── enums.py
-│       ├── mq.py              # Yayın/tüketim yardımcıları, publisher confirms
-│       ├── logging.py         # JSON log + korelasyon kimlikleri
-│       └── json_schema/       # Pydantic'ten üretilen JSON Schema (sözleşme testleri)
+│       ├── mq.py              # Publish/consume helpers, publisher confirms
+│       ├── logging.py         # JSON logs + correlation IDs
+│       └── json_schema/       # JSON Schema generated from Pydantic (contract tests)
 ├── sensors/
-│   ├── cowrie/                # Cowrie konfigürasyonu (inandırıcı hostname, banner)
+│   ├── cowrie/                # Cowrie configuration (believable hostname, banner)
 │   ├── http-honeypot/
 │   └── sensor-agent/
 │       ├── parsers/           # cowrie_parser.py, http_parser.py, authlog_parser.py
-│       ├── buffer.py          # Aracı erişilemezken yerel disk tamponu
+│       ├── buffer.py          # Local disk buffer while the broker is unreachable
 │       ├── heartbeat.py
-│       └── masking.py         # Şifre maskeleme / HMAC (Bölüm 20)
+│       └── masking.py         # Password masking / HMAC (Section 20)
 ├── engine/
 │   └── threatnet_engine/
-│       ├── main.py            # Düzgün kapanma (SIGTERM), tüketici kurulumu
+│       ├── main.py            # Graceful shutdown (SIGTERM), consumer setup
 │       ├── pipeline.py
-│       ├── config/            # policy.yaml yükleme, doğrulama, canlı yeniden yükleme
-│       ├── registry/          # Sensör kaydı ve heartbeat işleme
+│       ├── config/            # policy.yaml loading, validation, hot reload
+│       ├── registry/          # Sensor registry and heartbeat handling
 │       ├── normalize/
 │       ├── enrich/
 │       │   ├── adapters/      # abuseipdb.py, virustotal.py, geoip.py, mock.py
@@ -365,86 +367,89 @@ threat-intel-net/
 │       │   └── circuit_breaker.py
 │       ├── score/strategies/  # weighted.py
 │       ├── decide/policy.py
-│       ├── persistence/       # SQLAlchemy modelleri, repository'ler, Alembic göçleri
-│       └── metrics.py         # Prometheus metrikleri
+│       ├── persistence/       # SQLAlchemy models, repositories, Alembic migrations
+│       └── metrics.py         # Prometheus metrics
 ├── action-agent/
 ├── gateway/
 ├── panel/
 │   ├── backend/
 │   └── frontend/
 ├── tools/
-│   └── sensor_admin.py        # Sensör kimlik bilgisi üretme/iptal
-├── attack-sim/                # Senaryo script'leri, yük üreteci, gecikme testi
+│   ├── sensor_admin.py        # Issue/revoke sensor credentials
+│   ├── policy_reload.py       # Publish a config.reload message (Section 17.3)
+│   ├── verify_audit_chain.py  # Verify the audit log hash chain (ADR-014)
+│   └── wait_healthy.sh        # Wait for health check during rolling updates (Section 18.3)
+├── attack-sim/                # Scenario scripts, load generator, latency test
 ├── ops/
 │   └── prometheus.yml
 ├── docs/
 │   ├── adr/
 │   ├── uml/
-│   ├── security/              # STRIDE tablosunun ayrıntıları
-│   └── quality/               # Kalite senaryosu ölçüm sonuçları
+│   ├── security/              # Details of the STRIDE table
+│   └── quality/               # Quality scenario measurement results
 └── tests/
     ├── unit/
     ├── contract/
     ├── integration/
     ├── e2e/
     ├── security/
-    └── fixtures/              # Örnek cowrie.json satırları, altın (golden) dosyalar
+    └── fixtures/              # Sample cowrie.json lines, golden files
 ```
 
 ---
 
-## 9. Ağ, Dağıtım ve Sensör Bölgeleri
+## 9. Network, Deployment and Sensor Zones
 
-Üç temel Docker ağı kullanılır (dördüncüsü, iç ağ, Bölüm 9.1'de):
+Three base Docker networks are used (the fourth, the internal network, is in Section 9.1):
 
-| Ağ | İçindekiler | Amaç |
+| Network | Contents | Purpose |
 |---|---|---|
-| `attacker_net` | Saldırgan konteynerleri, gateway | Simüle edilmiş "internet" |
-| `dmz_net` | Honeypot'lar, sensor-agent'lar, gateway | Sensörlerin bulunduğu bölge |
-| `mgmt_net` | RabbitMQ, engine, Redis, PostgreSQL, panel, action-agent, sensor-agent'lar, gateway | Yönetim düzlemi; saldırgan buraya erişemez |
+| `attacker_net` | Attacker containers, gateway | Simulated "internet" |
+| `dmz_net` | Honeypots, sensor agents, gateway | The zone where sensors live |
+| `mgmt_net` | RabbitMQ, engine, Redis, PostgreSQL, panel, action-agent, sensor agents, gateway | Management plane; the attacker cannot reach it |
 
-Saldırgan konteynerlerinin DMZ'ye giden trafiği **gateway konteyneri üzerinden yönlendirilir** (saldırgan konteynerinde `ip route` ile; `NET_ADMIN` yetkisi gerekir). Gateway'de:
+Traffic from attacker containers to the DMZ is **routed through the gateway container** (with `ip route` in the attacker container; requires the `NET_ADMIN` capability). On the gateway:
 
 ```bash
 ipset create threatnet_block hash:ip timeout 0
 iptables -I FORWARD -m set --match-set threatnet_block src -j DROP
-# Engelleme (TTL = 3600 sn):
+# Block (TTL = 3600 s):
 ipset add threatnet_block 172.30.0.15 timeout 3600 -exist
-# Engel kaldırma:
+# Unblock:
 ipset del threatnet_block 172.30.0.15
 ```
 
-> **Bilinen teknik risk:** Docker'da trafiği bir gateway konteynerinden geçirmek ilk kurulumda zaman alabilir. Takılırsanız geri dönüş planı: kuralları host üzerindeki `DOCKER-USER` zincirine uygulamak. Bu değişiklik bir ADR ile kayda geçirilmelidir.
-### 9.1 Sensör Bölgeleri
+> **Known technical risk:** Routing traffic through a gateway container in Docker can take time to set up initially. If you get stuck, the fallback plan is to apply the rules to the `DOCKER-USER` chain on the host. This change must be recorded with an ADR.
+### 9.1 Sensor Zones
 
-Lab topolojisine dördüncü bir ağ eklenir:
+A fourth network is added to the lab topology:
 
-| Ağ | İçindekiler | Amaç |
+| Network | Contents | Purpose |
 |---|---|---|
-| `internal_net` | İç ağ honeypot'u (`ssh-int-01`), "içeriden" saldırgan konteyneri, simüle kullanıcı makinesi | Kurum iç ağı; yanal hareket tespiti |
+| `internal_net` | Internal honeypot (`ssh-int-01`), "insider" attacker container, simulated user machine | Organization's internal network; lateral movement detection |
 
-Her sensörün bir **bölgesi (zone)** vardır: `dmz` veya `internal`. Bölge sensörün kendi beyanından değil, **sensör kaydından** alınır (Bölüm 12); böylece ele geçirilmiş bir sensör kendini farklı bölgede gösteremez.
+Every sensor has a **zone**: `dmz` or `internal`. The zone is taken from the **sensor registry** (Section 12), not from the sensor's own claim; this way a compromised sensor cannot present itself as being in a different zone.
 
-| Bölge | Tipik saldırgan | Sinyal değeri | Hacim | Karar davranışı |
+| Zone | Typical attacker | Signal value | Volume | Decision behavior |
 |---|---|---|---|---|
-| `dmz` | Toplu tarayıcılar, brute-force, botnet | Orta | Yüksek | Skora göre `AUTO_BLOCK` / `PENDING_APPROVAL` / `MONITOR` |
-| `internal` | İçeri sızmış saldırgan, içeriden tehdit | Çok yüksek | Çok düşük | Skordan bağımsız `ALERT` (sınır engeli içerideki saldırgana etki etmez) |
+| `dmz` | Mass scanners, brute-force, botnets | Medium | High | Score-based `AUTO_BLOCK` / `PENDING_APPROVAL` / `MONITOR` |
+| `internal` | Intruder already inside, insider threat | Very high | Very low | Score-independent `ALERT` (a perimeter block has no effect on an attacker inside) |
 
-### 9.2 Yerleştirme İlkeleri (gerçek kurulum için)
+### 9.2 Placement Principles (for a real deployment)
 
-1. **DMZ:** Honeypot'lar gerçek internete açık sunucularla aynı IP bloğunda, komşu adreslerde. Sıralı tarama yapan araçlar gerçek sunucuya ulaşırken veya ulaşmadan honeypot'a da dokunur.
-2. **İç ağ:** Her segmentte (kullanıcı, sunucu, yönetim) en az bir honeypot.
-3. **Kritik varlıkların yanı:** Cazip isimlerle (ör. `db-backup-02`) veritabanı ve dosya sunucularının yanına.
-4. **İnandırıcılık:** Ortamla uyumlu hostname, banner, port kombinasyonu; varsayılan Cowrie ayarları kullanılmaz.
-5. **Görünmezlik:** DNS, envanter ve uygulama konfigürasyonlarında yer almaz.
-6. **Kendi araçlarınız:** Kurumun zafiyet tarayıcısı ve izleme sistemleri statik beyaz listeye eklenir; bu, pratikteki en sık yanlış pozitif kaynağıdır.
-7. **İzolasyon:** Honeypot'lardan dışarıya ve gerçek sistemlere çıkış engellenir; yönetim trafiği yalnızca `mgmt_net` üzerinden akar.
+1. **DMZ:** Honeypots in the same IP block as real internet-facing servers, at neighboring addresses. Tools that scan sequentially touch the honeypot on their way to (or before reaching) the real server.
+2. **Internal network:** At least one honeypot in every segment (user, server, management).
+3. **Next to critical assets:** With attractive names (e.g. `db-backup-02`) next to database and file servers.
+4. **Believability:** Hostnames, banners and port combinations consistent with the environment; default Cowrie settings are not used.
+5. **Invisibility:** Not listed in DNS, inventory or application configurations.
+6. **Your own tools:** The organization's vulnerability scanner and monitoring systems are added to the static whitelist; in practice this is the most common source of false positives.
+7. **Isolation:** Outbound traffic from honeypots to the outside and to real systems is blocked; management traffic flows only over `mgmt_net`.
 
 ---
 
-## 10. Veri Sözleşmeleri (Şemalar)
+## 10. Data Contracts (Schemas)
 
-Tüm servisler bu şemalara uyar. **Şema değişikliği ADR gerektirir** ve `schema_version` artırılır.
+All services conform to these schemas. **A schema change requires an ADR** and `schema_version` is incremented.
 
 ### 10.1 RawEvent (sensor-agent → `raw-events`)
 
@@ -463,14 +468,14 @@ Tüm servisler bu şemalara uyar. **Şema değişikliği ADR gerektirir** ve `sc
 }
 ```
 
-| Alan | Değerler |
+| Field | Values |
 |---|---|
-| `sensor_type` | `honeypot_ssh`, `honeypot_http`, `auth_log` (opsiyonel ikincil sensör) |
-| `event_type` | `connection`, `login_failed`, `login_success`, `command`, `file_download`, `http_probe`, `http_exploit_attempt`. Liste kapalı değildir: tanınmayan türler reddedilmez (Bölüm 18.2) |
+| `sensor_type` | `honeypot_ssh`, `honeypot_http`, `auth_log` (optional secondary sensor) |
+| `event_type` | `connection`, `login_failed`, `login_success`, `command`, `file_download`, `http_probe`, `http_exploit_attempt`. The list is not closed: unknown types are not rejected (Section 18.2) |
 
-> Şifreler mesaj aracısına gönderilmeden önce sensör ajanında maskelenir (Bölüm 20.2). Sensör bölgesi olayda taşınmaz; motor bunu sensör kaydından ekler.
+> Passwords are masked in the sensor agent before being sent to the message broker (Section 20.2). The sensor zone is not carried in the event; the engine adds it from the sensor registry.
 
-Cowrie eşlemesi:
+Cowrie mapping:
 
 | Cowrie `eventid` | `event_type` |
 |---|---|
@@ -480,18 +485,18 @@ Cowrie eşlemesi:
 | `cowrie.command.input` | `command` (`details.input`) |
 | `cowrie.session.file_download` | `file_download` (`details.url`, `details.shasum`) |
 
-### 10.2 NormalizedEvent (hat içi)
+### 10.2 NormalizedEvent (inside the pipeline)
 
-`RawEvent` + şu alanlar:
+`RawEvent` + the following fields:
 
 ```json
 {
   "ip_class": "private",          // "public" | "private" | "reserved"
   "received_at": "2026-10-05T03:12:44.730Z",
-  "sensor_zone": "dmz",           // sensör kaydından, olaydan değil
-  "sensor_status": "ACTIVE",      // sensör kaydından
+  "sensor_zone": "dmz",           // from the sensor registry, not from the event
+  "sensor_status": "ACTIVE",      // from the sensor registry
   "is_whitelisted": false,
-  "source_confidence": 1.0        // policy.yaml'dan; karantinadaki sensör için 0
+  "source_confidence": 1.0        // from policy.yaml; 0 for a quarantined sensor
 }
 ```
 
@@ -510,7 +515,7 @@ Cowrie eşlemesi:
 }
 ```
 
-`status` değerleri: `ok`, `cached`, `skipped`, `rate_limited`, `circuit_open`, `error`, `not_applicable` (özel IP).
+`status` values: `ok`, `cached`, `skipped`, `rate_limited`, `circuit_open`, `error`, `not_applicable` (private IP).
 
 ### 10.4 Decision
 
@@ -530,13 +535,13 @@ Cowrie eşlemesi:
 }
 ```
 
-### 10.5 BlockCommand (`actions` kuyruğu → action-agent)
+### 10.5 BlockCommand (`actions` queue → action-agent)
 
 ```json
 { "command_id": "…", "action": "BLOCK", "ip": "203.0.113.7", "ttl_seconds": 3600, "decision_id": "…", "actor": "system" }
 ```
 
-`action`: `BLOCK` | `UNBLOCK`. `actor`: `system` | `analyst:<kullanıcı_adı>`.
+`action`: `BLOCK` | `UNBLOCK`. `actor`: `system` | `analyst:<username>`.
 
 ### 10.6 Heartbeat (sensor-agent → `sensor.heartbeat.<sensor_id>`)
 
@@ -554,103 +559,103 @@ Cowrie eşlemesi:
 }
 ```
 
-`declared_zone` yalnızca ilk kayıtta öneridir; yetkili değer yönetici onayıyla `sensors` tablosuna yazılır.
+`declared_zone` is only a suggestion at first registration; the authoritative value is written to the `sensors` table upon administrator approval.
 
 ---
 
-## 11. Mesajlaşma (RabbitMQ)
+## 11. Messaging (RabbitMQ)
 
-| Exchange / Kuyruk | Tür | Üretici | Tüketici | Not |
+| Exchange / Queue | Type | Producer | Consumer | Note |
 |---|---|---|---|---|
 | `threatnet.events` (topic exchange) | exchange | sensor-agent | — | Routing key: `event.<sensor_type>.<event_type>` |
-| `raw-events` | durable queue | — | engine | `event.#` bağlı |
-| `decisions` (fanout exchange) | exchange | engine | panel backend | Panel canlı yayını |
+| `raw-events` | durable queue | — | engine | Bound to `event.#` |
+| `decisions` (fanout exchange) | exchange | engine | panel backend | Live panel feed |
 | `actions` | durable queue | engine, panel backend | action-agent | BlockCommand |
-| `*.dlq` | dead letter queue | — | — | 3 başarısız denemeden sonra zehirli mesajlar |
-| `sensor-heartbeats` | durable queue | sensor-agent (`sensor.heartbeat.*`) | engine registry | Bölüm 12 |
-| `config.reload` (fanout exchange) | exchange | `make policy-reload` | tüm motor örnekleri | Anında politika yeniden yükleme |
-| `alerts` (fanout exchange) | exchange | engine, action-agent | panel | Alarmlar (Bölüm 22.5) |
+| `*.dlq` | dead letter queue | — | — | Poison messages after 3 failed attempts |
+| `sensor-heartbeats` | durable queue | sensor-agent (`sensor.heartbeat.*`) | engine registry | Section 12 |
+| `config.reload` (fanout exchange) | exchange | `make policy-reload` | all engine instances | Immediate policy reload |
+| `alerts` (fanout exchange) | exchange | engine, action-agent | panel | Alerts (Section 22.5) |
 
-Kurallar:
-- Mesajlar `delivery_mode=2` (kalıcı) yayınlanır.
-- Tüketiciler **manuel ack** kullanır; ack yalnızca işlem veritabanına yazıldıktan sonra gönderilir.
+Rules:
+- Messages are published with `delivery_mode=2` (persistent).
+- Consumers use **manual ack**; ack is sent only after the result is written to the database.
 - `prefetch_count=20`.
-- **İdempotans:** `event_id` ve `command_id` veritabanında UNIQUE. Aynı mesaj ikinci kez gelirse sessizce ack'lenir (at-least-once teslimatın doğal sonucu).
-- Bu yapı "analiz motoru 5 dk kapalı → olay kaybı yok" kalite senaryosunu doğrudan sağlar.
-- **Güvenlik:** Tüm bağlantılar TLS (`amqps`). Her servisin ve her sensörün ayrı kullanıcısı vardır; yetkiler en az ayrıcalık ilkesine göre verilir (sensörler yalnızca yazar, bkz. Bölüm 12.2).
-- **Publisher confirms:** Sensör ajanı ve motor, mesajın aracı tarafından kabul edildiğini onay ile doğrular; onay gelmezse mesaj tampona yazılır.
-- **Taşma politikası:** `raw-events` kuyruğunda `x-max-length` ve `x-overflow: reject-publish`. Kuyruk doluysa yayın reddedilir, ajan yerel tampona geçer (ADR-016).
+- **Idempotency:** `event_id` and `command_id` are UNIQUE in the database. If the same message arrives a second time it is silently acked (a natural consequence of at-least-once delivery).
+- This structure directly satisfies the quality scenario "analysis engine down for 5 min → no event loss".
+- **Security:** All connections use TLS (`amqps`). Every service and every sensor has its own user; permissions follow the principle of least privilege (sensors can only write, see Section 12.2).
+- **Publisher confirms:** The sensor agent and the engine verify with a confirm that the broker accepted the message; if no confirm arrives the message is written to the buffer.
+- **Overflow policy:** `x-max-length` and `x-overflow: reject-publish` on the `raw-events` queue. If the queue is full the publish is rejected and the agent switches to its local buffer (ADR-016).
 
 ---
 
-## 12. Sensör Yaşam Döngüsü: Kayıt, Heartbeat, Karantina
+## 12. Sensor Lifecycle: Registration, Heartbeat, Quarantine
 
-Amaç: Yeni sensörlerin **hiçbir bileşen yeniden başlatılmadan** eklenmesi (NFR-06) ve sahte/ele geçirilmiş sensörlerin kararları etkileyememesi (NFR-09).
+Goal: new sensors are added **without restarting any component** (NFR-06), and fake/compromised sensors cannot affect decisions (NFR-09).
 
-### 12.1 Durumlar
+### 12.1 States
 
-| Durum | Anlamı | Olaylar ne olur? |
+| State | Meaning | What happens to events? |
 |---|---|---|
-| `QUARANTINED` | İlk kez görüldü veya meta verisi değişti | Kaydedilir, panelde görünür, `source_confidence = 0` → karar en fazla `MONITOR` |
-| `ACTIVE` | Yönetici onayladı | Tam ağırlıkla puanlanır |
-| `OFFLINE` | 90 sn boyunca heartbeat yok | Alarm; heartbeat gelince otomatik `ACTIVE` |
-| `DISABLED` | Yönetici geçici olarak devre dışı bıraktı | Olaylar kaydedilir, puanlanmaz |
-| `REJECTED` | Yönetici reddetti | Kimlik bilgisi iptal; olaylar aracı seviyesinde reddedilir |
+| `QUARANTINED` | Seen for the first time, or metadata changed | Recorded, visible on the panel, `source_confidence = 0` → decision at most `MONITOR` |
+| `ACTIVE` | Approved by an administrator | Scored with full weight |
+| `OFFLINE` | No heartbeat for 90 s | Alert; automatically back to `ACTIVE` when a heartbeat arrives |
+| `DISABLED` | Temporarily disabled by an administrator | Events recorded, not scored |
+| `REJECTED` | Rejected by an administrator | Credentials revoked; events rejected at the broker level |
 
-Durum diyagramı: Bölüm 24.4.
+State diagram: Section 24.4.
 
-### 12.2 Kimlik ve Yetki
+### 12.2 Identity and Authorization
 
-- Her sensörün **kendine ait** RabbitMQ kullanıcısı vardır; kullanıcı adı `sensor_id` ile aynıdır (`tools/sensor_admin.py` üretir).
-- Yetki: yalnızca `threatnet.events` exchange'ine yazma; RabbitMQ topic yetkilendirmesi ile routing key `event.<kendi sensor_type>.*` ve `sensor.heartbeat.<kendi sensor_id>` ile sınırlı. Okuma yetkisi yok.
-- Ajan her mesaja AMQP `user_id` özelliğini koyar; RabbitMQ bu değerin bağlantı kullanıcısıyla aynı olduğunu kendisi doğrular. Motor ayrıca `user_id` ile gövdedeki `sensor_id`yi karşılaştırır; eşleşmezse olay reddedilir ve güvenlik alarmı üretilir (başka sensör kılığına girme girişimi).
+- Every sensor has **its own** RabbitMQ user; the username equals the `sensor_id` (generated by `tools/sensor_admin.py`).
+- Permission: write only to the `threatnet.events` exchange; restricted via RabbitMQ topic authorization to routing keys `event.<own sensor_type>.*` and `sensor.heartbeat.<own sensor_id>`. No read permission.
+- The agent sets the AMQP `user_id` property on every message; RabbitMQ itself verifies that it equals the connection user. The engine additionally compares `user_id` with the `sensor_id` in the body; if they don't match the event is rejected and a security alert is raised (an attempt to impersonate another sensor).
 
 ### 12.3 Heartbeat
 
-Her 30 sn'de bir `sensor.heartbeat.<sensor_id>` routing key'i ile (şema: Bölüm 10.6). Motorun registry modülü:
+Every 30 s with routing key `sensor.heartbeat.<sensor_id>` (schema: Section 10.6). The engine's registry module:
 
-1. Bilinmeyen `sensor_id` → `sensors` tablosuna `QUARANTINED` olarak ekle, panele bildirim yayınla.
-2. Bilinen sensör, meta verisi (`sensor_type`, `zone`, `agent_version` ana sürümü) kayıttakinden farklı → `QUARANTINED`'e çek, alarm.
-3. Aksi halde `last_heartbeat_at` güncelle; `OFFLINE` ise `ACTIVE`'e döndür.
-4. Periyodik kontrol (her 30 sn): `last_heartbeat_at` 90 sn'den eski olan `ACTIVE` sensörler → `OFFLINE` + alarm.
+1. Unknown `sensor_id` → insert into the `sensors` table as `QUARANTINED`, publish a notification to the panel.
+2. Known sensor whose metadata (`sensor_type`, `zone`, major version of `agent_version`) differs from the registry → move to `QUARANTINED`, alert.
+3. Otherwise update `last_heartbeat_at`; if `OFFLINE`, return it to `ACTIVE`.
+4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert.
 
-Sensör durumu motor tarafından Redis'te (`sensor:{id}:status`, TTL 60 sn) önbelleğe alınır; her olayda veritabanına gidilmez.
+The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event.
 
-### 12.4 Takas
+### 12.4 Trade-off
 
-Karantina, yeni sensörün faydalı hale gelmesini yönetici onayına kadar geciktirir. Karşılığında, kimlik bilgisi çalınmış veya yanlış yapılandırılmış bir sensörün meşru IP'leri engelletmesi önlenir. Onaydan önceki olaylar geriye dönük yeniden puanlanmaz (basitlik tercihi). Gerekçe: ADR-009.
+Quarantine delays a new sensor's usefulness until administrator approval. In return, a sensor with stolen credentials or a wrong configuration is prevented from getting legitimate IPs blocked. Events before approval are not re-scored retroactively (a simplicity choice). Rationale: ADR-009.
 
 ---
 
-## 13. Analiz Hattı — Adım Adım
+## 13. Analysis Pipeline — Step by Step
 
-Motor modüler monolit bir Python sürecidir (ADR-008) ve durumsuz olduğu için iki örnek halinde çalışır (ADR-012). Her adım aynı arayüzü uygular (Pipes and Filters):
+The engine is a modular monolith Python process (ADR-008) and, being stateless, runs as two instances (ADR-012). Every step implements the same interface (Pipes and Filters):
 
 ```python
 class Filter(Protocol):
     async def process(self, ctx: PipelineContext) -> PipelineContext | None:
-        """None dönerse olay hattan düşer (ör. yinelenen olay)."""
+        """Returning None drops the event from the pipeline (e.g. a duplicate event)."""
 ```
 
-`PipelineContext` olayı, zenginleştirme sonucunu, skoru ve kararı taşır. Hat: `Normalizer → Enricher → Scorer → DecisionMaker → Persister → Publisher`.
+`PipelineContext` carries the event, the enrichment result, the score and the decision. Pipeline: `Normalizer → Enricher → Scorer → DecisionMaker → Persister → Publisher`.
 
-### 13.1 Normalizasyon
+### 13.1 Normalization
 
-1. Pydantic ile şema doğrulaması; geçersiz mesaj → DLQ.
-2. IP'yi kanonik forma çevir (`ipaddress.ip_address`), `ip_class` belirle (`is_private`, `is_reserved`).
-3. Zaman damgasını UTC'ye çevir; gelecekteki zaman damgalarını (> 60 sn) reddet.
-4. `event_id` daha önce işlendiyse `None` dön (idempotans).
-5. Beyaz liste kontrolü (Redis'teki set + CIDR listesi) → `is_whitelisted`.
-6. `received_at` yaz. Sensör kaydından `sensor_zone` ve `sensor_status` al (Redis'te önbellekli, Bölüm 12). `user_id` ≠ `sensor_id` ise olayı reddet ve güvenlik alarmı üret. `source_confidence` değerini politikadan al (`scoring.source_confidence`); sensör `QUARANTINED` veya `DISABLED` ise 0.
-7. Redis kayan pencere sayaçlarını güncelle:
-   - `win:events:{ip}` → sorted set, son 10 dakikadaki olaylar
-   - `win:sensors:{ip}` → son 10 dakikada görüldüğü sensörler
+1. Schema validation with Pydantic; invalid message → DLQ.
+2. Convert the IP to canonical form (`ipaddress.ip_address`), determine `ip_class` (`is_private`, `is_reserved`).
+3. Convert the timestamp to UTC; reject timestamps in the future (> 60 s).
+4. If `event_id` has already been processed, return `None` (idempotency).
+5. Whitelist check (set in Redis + CIDR list) → `is_whitelisted`.
+6. Write `received_at`. Take `sensor_zone` and `sensor_status` from the sensor registry (cached in Redis, Section 12). If `user_id` ≠ `sensor_id`, reject the event and raise a security alert. Take `source_confidence` from the policy (`scoring.source_confidence`); 0 if the sensor is `QUARANTINED` or `DISABLED`.
+7. Update the Redis sliding window counters:
+   - `win:events:{ip}` → sorted set, events in the last 10 minutes
+   - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes
 
-### 13.2 Zenginleştirme
+### 13.2 Enrichment
 
-Amaç: IP hakkında dış ve iç bağlam toplamak, **API kotasını harcamadan** ve **dış servis çökse bile hattı durdurmadan**.
+Goal: collect external and internal context about the IP **without burning API quota** and **without stopping the pipeline even if an external service fails**.
 
-#### Adaptör arayüzü (Adapter + Factory)
+#### Adapter interface (Adapter + Factory)
 
 ```python
 class ThreatIntelAdapter(ABC):
@@ -660,60 +665,60 @@ class ThreatIntelAdapter(ABC):
     async def lookup(self, ip: str) -> ProviderResult: ...
 
 def build_adapters(config: Settings) -> list[ThreatIntelAdapter]:
-    """Factory: .env'deki ENABLED_PROVIDERS listesine göre adaptörleri kurar."""
+    """Factory: builds adapters from the ENABLED_PROVIDERS list in .env."""
 ```
 
-Yeni bir kaynak eklemek = yeni bir `ThreatIntelAdapter` alt sınıfı + factory'ye kayıt. **Başka hiçbir dosya değişmez.** (Genişletilebilirlik kalite senaryosu.)
+Adding a new source = a new `ThreatIntelAdapter` subclass + registration in the factory. **No other file changes.** (Extensibility quality scenario.)
 
-#### Sağlayıcılar
+#### Providers
 
-| Sağlayıcı | İstek | Kullanılan alanlar | Ücretsiz kota (yaklaşık, güncelini kontrol edin) | Önbellek TTL |
+| Provider | Request | Fields used | Free quota (approximate, check current values) | Cache TTL |
 |---|---|---|---|---|
-| AbuseIPDB | `GET https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays=90` başlık `Key: <API_KEY>` | `abuseConfidenceScore`, `totalReports`, `countryCode`, `usageType`, `isp` | ~1000 sorgu/gün | 6 saat |
-| VirusTotal v3 | `GET https://www.virustotal.com/api/v3/ip_addresses/{ip}` başlık `x-apikey: <API_KEY>` | `data.attributes.last_analysis_stats` (`malicious`, `suspicious`, `harmless`, `undetected`) | ~4 istek/dk, ~500/gün | 12 saat |
-| GeoIP (MaxMind GeoLite2, yerel DB) | Yerel dosya okuma | ülke, ASN | Sınırsız (yerel) | Önbellek gereksiz |
-| Mock (lab) | Yerel JSON dosyası | Lab IP'leri için önceden tanımlı itibar | Sınırsız | — |
-| İç geçmiş | PostgreSQL + Redis pencereleri | ilk görülme, önceki engellemeler, pencere sayaçları | — | — |
+| AbuseIPDB | `GET https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays=90` header `Key: <API_KEY>` | `abuseConfidenceScore`, `totalReports`, `countryCode`, `usageType`, `isp` | ~1000 queries/day | 6 hours |
+| VirusTotal v3 | `GET https://www.virustotal.com/api/v3/ip_addresses/{ip}` header `x-apikey: <API_KEY>` | `data.attributes.last_analysis_stats` (`malicious`, `suspicious`, `harmless`, `undetected`) | ~4 requests/min, ~500/day | 12 hours |
+| GeoIP (MaxMind GeoLite2, local DB) | Local file read | country, ASN | Unlimited (local) | No cache needed |
+| Mock (lab) | Local JSON file | Predefined reputation for lab IPs | Unlimited | — |
+| Internal history | PostgreSQL + Redis windows | first seen, previous blocks, window counters | — | — |
 
-> **Lab gerçeği (çok önemli):** Saldırgan konteynerleri özel IP (`172.x`) kullanır; dış API'ler bu IP'ler için anlamlı veri döndürmez ve özel IP'ler dış servislere gönderilmemelidir. Bu yüzden:
-> - `ip_class == "private"` ise dış adaptörler `not_applicable` döner, **MockThreatIntelAdapter** devreye girer (`engine/.../adapters/mock_reputation.json` içindeki lab IP → itibar eşlemesi).
-> - Gerçek API'lerin çalıştığını göstermek için ayrı bir **"replay" demo modu**: bilinen kötü niyetli genel IP'lerden oluşan küçük bir listeyle sentetik olaylar üretilir; bu IP'ler gerçekten AbuseIPDB'de sorgulanır ama hiçbir yere gerçek trafik gönderilmez.
+> **Lab reality (very important):** Attacker containers use private IPs (`172.x`); external APIs return no meaningful data for these IPs and private IPs must not be sent to external services. Therefore:
+> - If `ip_class == "private"`, external adapters return `not_applicable` and the **MockThreatIntelAdapter** takes over (lab IP → reputation mapping in `engine/.../adapters/mock_reputation.json`).
+> - To show that the real APIs work there is a separate **"replay" demo mode**: synthetic events are produced from a small list of known malicious public IPs; these IPs really are looked up in AbuseIPDB, but no real traffic is sent anywhere.
 
-#### Katmanlı zenginleştirme politikası (kota tasarrufu)
+#### Tiered enrichment policy (quota saving)
 
-0. IP'nin penceredeki tüm olayları yalnızca `connection`/`http_probe` ise dış kaynak **hiç sorgulanmaz** (kota koruması ve NFR-10; `enrichment.skip_external_for_event_types_only`).
-1. Önce **iç kaynaklar** ve **GeoIP** (maliyetsiz).
-2. Sonra **AbuseIPDB** (bol kota).
-3. **VirusTotal yalnızca belirsiz bölgede çağrılır:** AbuseIPDB skoru 20–79 arasındaysa veya AbuseIPDB erişilemiyorsa. Net iyi/net kötü IP'ler için VT kotası harcanmaz.
+0. If all of the IP's events in the window are only `connection`/`http_probe`, external sources are **not queried at all** (quota protection and NFR-10; `enrichment.skip_external_for_event_types_only`).
+1. First **internal sources** and **GeoIP** (free).
+2. Then **AbuseIPDB** (generous quota).
+3. **VirusTotal is called only in the ambiguous band:** if the AbuseIPDB score is between 20 and 79, or AbuseIPDB is unreachable. VT quota is not spent on clearly good/clearly bad IPs.
 
-Bu bir takastır: bazı IP'ler için ikinci görüş kaybedilir, karşılığında kota günlerce yeter. ADR-006'ya yazılır.
+This is a trade-off: a second opinion is lost for some IPs, in return the quota lasts for days. Recorded in ADR-006.
 
-#### Önbellek (Cache-Aside)
+#### Cache (Cache-Aside)
 
 ```
-anahtar: ti:{provider}:{ip}     değer: ProviderResult JSON     TTL: sağlayıcıya göre
-negatif sonuç (kayıt yok): aynı anahtar, TTL = 1 saat
+key: ti:{provider}:{ip}     value: ProviderResult JSON     TTL: per provider
+negative result (no record): same key, TTL = 1 hour
 ```
 
-Akış: önbellekte varsa kullan (`status: cached`) → yoksa hız sınırlayıcıdan izin al → çağır → yaz.
+Flow: if in cache, use it (`status: cached`) → otherwise get permission from the rate limiter → call → write.
 
-#### Hız sınırlayıcı (Token Bucket, Redis)
+#### Rate limiter (Token Bucket, Redis)
 
-- Anahtar: `rl:{provider}`; VirusTotal için 4 token/dk, AbuseIPDB için günlük kota / 24 saat oranında.
-- Token yoksa istek **beklemez**; sağlayıcı `rate_limited` döner ve hat devam eder.
+- Key: `rl:{provider}`; 4 tokens/min for VirusTotal, daily quota / 24 hours for AbuseIPDB.
+- If no token is available the request **does not wait**; the provider returns `rate_limited` and the pipeline continues.
 
-#### Devre kesici (Circuit Breaker)
+#### Circuit Breaker
 
-- Durumlar: `CLOSED → OPEN → HALF_OPEN`.
-- Art arda 5 hata (timeout 3 sn, 5xx, 429) → `OPEN`, 60 sn boyunca çağrı yapılmaz (`circuit_open`).
-- 60 sn sonra `HALF_OPEN`: tek deneme; başarılıysa `CLOSED`, değilse tekrar `OPEN`.
-- Durum Redis'te tutulur ki panel gösterebilsin.
+- States: `CLOSED → OPEN → HALF_OPEN`.
+- 5 consecutive failures (timeout 3 s, 5xx, 429) → `OPEN`, no calls for 60 s (`circuit_open`).
+- After 60 s `HALF_OPEN`: a single attempt; on success `CLOSED`, otherwise `OPEN` again.
+- State is kept in Redis so the panel can show it.
 
-#### Tamlık
+#### Completeness
 
-Tüm sağlayıcılar `ok/cached` ise `full`, en az biri başarısızsa `partial`, hiçbiri yoksa `none`. Puanlama bunu dikkate alır (bkz. 13.3).
+`full` if all providers are `ok/cached`, `partial` if at least one failed, `none` if none are available. Scoring takes this into account (see 13.3).
 
-### 13.3 Puanlama (Strategy deseni)
+### 13.3 Scoring (Strategy pattern)
 
 ```python
 class ScoringStrategy(ABC):
@@ -722,103 +727,103 @@ class ScoringStrategy(ABC):
     def score(self, ctx: PipelineContext) -> ScoreBreakdown: ...
 ```
 
-Varsayılan: `WeightedScoringStrategy` (`weighted_v1`). Aktif strateji `.env` içindeki `SCORING_STRATEGY` ile seçilir.
+Default: `WeightedScoringStrategy` (`weighted_v1`). The active strategy is selected with `SCORING_STRATEGY` in `.env`.
 
-**Üç bileşen (her biri 0–100):**
+**Three components (each 0–100):**
 
-**a) Davranış skoru (`behavior`)** — son 10 dakikadaki en ağır olay türü + tekrar:
+**a) Behavior score (`behavior`)** — the heaviest event type in the last 10 minutes + repetition:
 
-| Olay | Taban puan |
+| Event | Base score |
 |---|---|
 | `connection`, `http_probe` | 10 |
-| `login_failed` | 20 + (adet × 2), en fazla 50 |
+| `login_failed` | 20 + (count × 2), at most 50 |
 | `http_exploit_attempt` | 60 |
-| `login_success` (honeypot'a giriş) | 70 |
+| `login_success` (login to the honeypot) | 70 |
 | `command` | 80 |
 | `file_download` | 100 |
 
-Davranış skoru = listedeki en yüksek geçerli değer.
+Behavior score = the highest applicable value in the list.
 
-> Bu puanlar kodda değil `policy.yaml > scoring.event_scores` içindedir. Tanınmayan olay türü `unknown_event_score` (15) alır ve panelde "eşlenmemiş olay türü" olarak işaretlenir (hoşgörülü okuyucu, Bölüm 18.2).
+> These scores live in `policy.yaml > scoring.event_scores`, not in code. An unknown event type gets `unknown_event_score` (15) and is flagged on the panel as an "unmapped event type" (tolerant reader, Section 18.2).
 
-**b) İtibar skoru (`reputation`)** = `max(abuse_confidence, vt_malicious_ratio × 100)`, burada `vt_malicious_ratio = (malicious + 0.5 × suspicious) / toplam motor`.
+**b) Reputation score (`reputation`)** = `max(abuse_confidence, vt_malicious_ratio × 100)`, where `vt_malicious_ratio = (malicious + 0.5 × suspicious) / total engines`.
 
-**c) Yayılım skoru (`spread`)** — son 10 dakikada IP'yi gören farklı sensör sayısı: 1 → 0, 2 → 60, 3+ → 100.
+**c) Spread score (`spread`)** — number of distinct sensors that saw the IP in the last 10 minutes: 1 → 0, 2 → 60, 3+ → 100.
 
-**Birleştirme:**
+**Combination:**
 
 ```
-ağırlıklar: behavior 0.40, reputation 0.35, spread 0.25
-itibar verisi yoksa (completeness == "none"):
-    reputation hesaba katılmaz, kalan ağırlıklar oranlanarak normalleştirilir
+weights: behavior 0.40, reputation 0.35, spread 0.25
+if there is no reputation data (completeness == "none"):
+    reputation is excluded, remaining weights are renormalized proportionally
     (behavior 0.615, spread 0.385)
-ham = Σ(ağırlık × bileşen)
-önceki engelleme varsa: ham += 10   (tekrar eden saldırgan)
-skor = min(100, round(ham × source_confidence))
+raw = Σ(weight × component)
+if previously blocked: raw += 10   (repeat offender)
+score = min(100, round(raw × source_confidence))
 ```
 
-> `source_confidence` sayesinde yalnızca `auth_log`'tan gelen bir IP en fazla 50 alır; tek başına otomatik engellenemez, ama honeypot sinyaliyle birleşince eşiği aşabilir. Bu, "gerçek kullanıcı şifresini yanlış girdi" yanlış pozitifine karşı tasarım kararıdır.
+> Thanks to `source_confidence`, an IP seen only by `auth_log` scores at most 50; it cannot be automatically blocked on its own, but combined with a honeypot signal it can cross the threshold. This is a design decision against the "real user mistyped their password" false positive.
 
-`breakdown` her zaman kararla birlikte kaydedilir → izlenebilirlik senaryosu.
+`breakdown` is always stored with the decision → traceability scenario.
 
-**Örnek:** 2 sensörde brute-force + honeypot'a giriş başarılı (`login_success`), AbuseIPDB 92:
+**Example:** Brute-force on 2 sensors + successful login to the honeypot (`login_success`), AbuseIPDB 92:
 `0.40×70 + 0.35×92 + 0.25×60 = 28 + 32.2 + 15 = 75.2 → 75` → `PENDING_APPROVAL`.
-Aynı IP bir komut çalıştırırsa: `0.40×80 + 32.2 + 15 = 79.2`; üçüncü sensöre dokunursa `32 + 32.2 + 25 = 89` → `AUTO_BLOCK`.
+If the same IP runs a command: `0.40×80 + 32.2 + 15 = 79.2`; if it touches a third sensor: `32 + 32.2 + 25 = 89` → `AUTO_BLOCK`.
 
-### 13.4 Karar (Politika motoru)
+### 13.4 Decision (Policy engine)
 
-Sıra önemlidir:
+Order matters:
 
-1. `is_whitelisted` → her zaman `MONITOR` (skor ne olursa olsun). Gerekçe `whitelisted`.
-2. `source_confidence == 0` (karantina/devre dışı sensör) → `MONITOR`. Gerekçe `sensor_not_active`.
-3. `sensor_zone == "internal"` → skordan bağımsız `ALERT` (ADR-010). Gerekçe `internal_zone`.
-4. Zaten aktif engel varsa → yeni karar üretme, yalnızca skoru güncelle.
-5. Zaten `PENDING_APPROVAL` varsa ve skor ≥ `auto_block_threshold`'a çıktıysa → `AUTO_BLOCK`'a yükselt.
-6. Skor ≥ `auto_block_threshold` (80) → `AUTO_BLOCK`
-7. `approval_threshold` (50) ≤ skor < 80 → `PENDING_APPROVAL` (panel onay kuyruğu; `approval_timeout_minutes` sonunda `MONITORING`)
-8. Skor < 50 → `MONITOR`
+1. `is_whitelisted` → always `MONITOR` (whatever the score). Reason `whitelisted`.
+2. `source_confidence == 0` (quarantined/disabled sensor) → `MONITOR`. Reason `sensor_not_active`.
+3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`.
+4. If an active block already exists → do not produce a new decision, only update the score.
+5. If a `PENDING_APPROVAL` already exists and the score has risen to ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`.
+6. Score ≥ `auto_block_threshold` (80) → `AUTO_BLOCK`
+7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`)
+8. Score < 50 → `MONITOR`
 
-**TTL (artan ceza):** ilk engel 1 saat; aynı IP'nin sonraki her engellenmesinde iki katı; üst sınır 24 saat.
+**TTL (increasing penalty):** first block 1 hour; each subsequent block of the same IP doubles it; upper bound 24 hours.
 
-Eşikler, ağırlıklar, bölge kuralları ve TTL'ler kodda sabit değil, `policy.yaml` dosyasındadır (Bölüm 17.2).
+Thresholds, weights, zone rules and TTLs are not hard-coded; they live in `policy.yaml` (Section 17.2).
 
-### 13.5 Kalıcılık ve yayın
+### 13.5 Persistence and publishing
 
-Karar (`policy_version` ve `triggering_event_id` ile) + breakdown + zenginleştirme PostgreSQL'e tek işlemde (transaction) yazılır, ardından `decisions` exchange'ine yayınlanır; `AUTO_BLOCK` ise `actions` kuyruğuna `BlockCommand` gönderilir. **Önce yaz, sonra yayınla, en son ack.**
-
----
-
-## 14. Aksiyon Ajanı
-
-- `actions` kuyruğunu tüketir; komutu **Command** nesnesine çevirir (`BlockCommand.execute()`, `BlockCommand.undo()`).
-- `FirewallAdapter` arayüzü arkasında çalışır: `IpsetFirewallAdapter` (gerçek), `DryRunFirewallAdapter` (test).
-- **Derinlemesine savunma:** Uygulamadan önce beyaz listeyi *tekrar* kontrol eder. Motorda hata olsa bile beyaz listedeki IP engellenmez.
-- Komutlar idempotenttir (`ipset add ... -exist`).
-- Sonucu (`executed`, `failed`, `skipped_whitelisted`) `actions` tablosuna ve denetim kaydına yazar.
-- TTL'i `ipset` timeout yönetir; ajan ayrıca süre dolan engelleri periyodik olarak `EXPIRED` durumuna çeker (panel tutarlılığı için).
-- `ipset` komutu başarısız olursa 3 deneme (1, 2, 4 sn); sonra `failed`, gösterge `BLOCK_FAILED` ve alarm (Bölüm 21).
+The decision (with `policy_version` and `triggering_event_id`) + breakdown + enrichment are written to PostgreSQL in a single transaction, then published to the `decisions` exchange; for `AUTO_BLOCK` a `BlockCommand` is sent to the `actions` queue. **Write first, then publish, ack last.**
 
 ---
 
-## 15. Veritabanı Şeması (özet)
+## 14. Action Agent
 
-| Tablo | Önemli alanlar |
+- Consumes the `actions` queue; turns the command into a **Command** object (`BlockCommand.execute()`, `BlockCommand.undo()`).
+- Works behind the `FirewallAdapter` interface: `IpsetFirewallAdapter` (real), `DryRunFirewallAdapter` (test).
+- **Defense in depth:** Checks the whitelist *again* before applying. Even if the engine has a bug, a whitelisted IP is not blocked.
+- Commands are idempotent (`ipset add ... -exist`).
+- Writes the result (`executed`, `failed`, `skipped_whitelisted`) to the `actions` table and the audit log.
+- The TTL is handled by the `ipset` timeout; the agent also periodically moves expired blocks to `EXPIRED` (for panel consistency).
+- If the `ipset` command fails: 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED` and an alert (Section 21).
+
+---
+
+## 15. Database Schema (summary)
+
+| Table | Key fields |
 |---|---|
-| `events` | `event_id` (PK), `sensor_id`, `sensor_type`, `sensor_zone`, `src_ip`, `event_type`, `details` (JSONB), `ts`, `received_at`; indeks `(src_ip, ts)` |
+| `events` | `event_id` (PK), `sensor_id`, `sensor_type`, `sensor_zone`, `src_ip`, `event_type`, `details` (JSONB), `ts`, `received_at`; index `(src_ip, ts)` |
 | `indicators` | `ip` (PK), `state`, `current_score`, `first_seen`, `last_seen`, `block_count` |
 | `enrichments` | `id`, `ip`, `providers` (JSONB), `completeness`, `created_at` |
 | `decisions` | `decision_id`, `ip`, `score`, `breakdown` (JSONB), `outcome`, `strategy`, `policy_version`, `triggering_event_id`, `ttl_seconds`, `created_at` |
 | `approvals` | `decision_id`, `status` (`pending/approved/rejected`), `analyst`, `resolved_at` |
 | `actions` | `command_id`, `ip`, `action`, `actor`, `status`, `executed_at`, `expires_at` |
 | `whitelist` | `cidr`, `note`, `added_by` |
-| `audit_log` | `id`, `ts`, `actor`, `action`, `target`, `payload` (JSONB), `prev_hash`, `hash` — **yalnızca ekleme**; `hash = SHA256(prev_hash + satır içeriği)` (ADR-014) |
+| `audit_log` | `id`, `ts`, `actor`, `action`, `target`, `payload` (JSONB), `prev_hash`, `hash` — **append-only**; `hash = SHA256(prev_hash + row content)` (ADR-014) |
 | `sensors` | `sensor_id` (PK), `sensor_type`, `zone`, `status`, `agent_version`, `first_seen`, `last_heartbeat_at`, `approved_by`, `approved_at` |
 | `config_versions` | `version` (PK), `content` (JSONB), `loaded_at`, `loaded_by` |
 | `alerts` | `id`, `ts`, `severity`, `type`, `target`, `details` (JSONB), `acknowledged_by` |
 
-`indicators.state` değerleri durum diyagramıyla (Bölüm 24.3) birebir aynıdır: `DETECTED`, `ENRICHED`, `SCORED`, `PENDING_APPROVAL`, `BLOCKED`, `BLOCK_FAILED`, `ALERTED`, `MONITORING`, `EXPIRED`.
+`indicators.state` values match the state diagram (Section 24.3) exactly: `DETECTED`, `ENRICHED`, `SCORED`, `PENDING_APPROVAL`, `BLOCKED`, `BLOCK_FAILED`, `ALERTED`, `MONITORING`, `EXPIRED`.
 
-**Veritabanı rolleri:** `engine_rw` (olay/karar yazma), `panel_rw` (onay, beyaz liste), `action_rw` (aksiyonlar); hiçbir uygulama rolünün `audit_log` üzerinde `UPDATE`/`DELETE` yetkisi yoktur. Göçler Alembic ile ve yalnızca eklemeli yapılır.
+**Database roles:** `engine_rw` (write events/decisions), `panel_rw` (approvals, whitelist), `action_rw` (actions); no application role has `UPDATE`/`DELETE` on `audit_log`. Migrations are done with Alembic and are additive only.
 
 ---
 
@@ -826,83 +831,83 @@ Karar (`policy_version` ve `triggering_event_id` ile) + breakdown + zenginleşti
 
 ### REST API
 
-| Metot | Yol | Açıklama |
+| Method | Path | Description |
 |---|---|---|
-| GET | `/api/events?ip=&limit=` | Son olaylar |
-| GET | `/api/indicators?state=` | Göstergeler |
-| GET | `/api/indicators/{ip}` | Detay: olaylar, zenginleştirme, karar geçmişi ve skor kırılımı |
-| GET | `/api/approvals?status=pending` | Onay kuyruğu |
-| POST | `/api/approvals/{decision_id}/approve` | Onay → `BlockCommand` (`actor=analyst:x`) |
-| POST | `/api/approvals/{decision_id}/reject` | Red → `MONITORING` |
-| POST | `/api/blocks` | Manuel engel `{ip, ttl_seconds, reason}` |
-| DELETE | `/api/blocks/{ip}` | Engel kaldır → `UNBLOCK` komutu |
-| GET/POST/DELETE | `/api/whitelist` | Beyaz liste yönetimi |
-| GET | `/api/health` | Kuyruk derinlikleri, devre kesici durumları, sağlayıcı kotaları |
-| GET | `/api/sensors` | Sensörler ve durumları |
-| POST | `/api/sensors/{id}/approve` · `/reject` · `/disable` · `/enable` | Sensör yaşam döngüsü (yalnızca `admin`) |
-| GET | `/api/alerts` · POST `/api/alerts/{id}/ack` | Alarmlar |
-| GET | `/api/config` | Aktif politika sürümü ve içeriği (salt okunur) |
-| GET | `/api/audit/verify` | Hash zinciri doğrulama sonucu (yalnızca `admin`) |
-| GET | `/metrics` | Prometheus metrikleri |
-| WS | `/ws/live` | `decisions` ve `alerts` exchange'lerinden canlı akış (Observer) |
+| GET | `/api/events?ip=&limit=` | Recent events |
+| GET | `/api/indicators?state=` | Indicators |
+| GET | `/api/indicators/{ip}` | Detail: events, enrichment, decision history and score breakdown |
+| GET | `/api/approvals?status=pending` | Approval queue |
+| POST | `/api/approvals/{decision_id}/approve` | Approve → `BlockCommand` (`actor=analyst:x`) |
+| POST | `/api/approvals/{decision_id}/reject` | Reject → `MONITORING` |
+| POST | `/api/blocks` | Manual block `{ip, ttl_seconds, reason}` |
+| DELETE | `/api/blocks/{ip}` | Unblock → `UNBLOCK` command |
+| GET/POST/DELETE | `/api/whitelist` | Whitelist management |
+| GET | `/api/health` | Queue depths, circuit breaker states, provider quotas |
+| GET | `/api/sensors` | Sensors and their states |
+| POST | `/api/sensors/{id}/approve` · `/reject` · `/disable` · `/enable` | Sensor lifecycle (`admin` only) |
+| GET | `/api/alerts` · POST `/api/alerts/{id}/ack` | Alerts |
+| GET | `/api/config` | Active policy version and content (read-only) |
+| GET | `/api/audit/verify` | Hash chain verification result (`admin` only) |
+| GET | `/metrics` | Prometheus metrics |
+| WS | `/ws/live` | Live stream from the `decisions` and `alerts` exchanges (Observer) |
 
-Kimlik doğrulama: oturum tabanlı giriş, argon2 şifre özeti, CSRF koruması, başarısız giriş sınırı. İki rol: `analyst` (onay, manuel engel, alarm) ve `admin` (ek olarak sensör, beyaz liste, denetim). Statik beyaz liste panelden değiştirilemez. Tüm yazma işlemleri `audit_log`'a düşer.
+Authentication: session-based login, argon2 password hashing, CSRF protection, failed-login limit. Two roles: `analyst` (approval, manual block, alerts) and `admin` (additionally sensors, whitelist, audit). The static whitelist cannot be changed from the panel. All write operations go to `audit_log`.
 
-### Ekranlar
-1. **Canlı akış:** olaylar ve kararlar, skor renk kodlu.
-2. **Onay kuyruğu:** skor kırılımıyla birlikte; onayla/reddet.
-3. **Aktif engeller:** kalan TTL, kaldır butonu.
-4. **Gösterge detayı:** zaman çizelgesi + neden bu skor aldı.
-5. **Sistem sağlığı:** kuyruk derinliği, devre kesiciler, kota kullanımı, ortalama tespit→engel süresi, motor örnekleri, politika sürümü, bozulmuş mod göstergesi.
-6. **Sensörler:** durum, bölge, son heartbeat, tampon doluluğu; karantinadaki sensörler için onay/red.
-7. **Alarmlar:** iç bölge `ALERT`'leri en üstte; `BLOCK_FAILED`, sensör çevrimdışı, güvenlik alarmları.
+### Screens
+1. **Live stream:** events and decisions, score color-coded.
+2. **Approval queue:** with score breakdown; approve/reject.
+3. **Active blocks:** remaining TTL, remove button.
+4. **Indicator detail:** timeline + why it got this score.
+5. **System health:** queue depth, circuit breakers, quota usage, mean detection→block time, engine instances, policy version, degraded mode indicator.
+6. **Sensors:** state, zone, last heartbeat, buffer fill; approve/reject for quarantined sensors.
+7. **Alerts:** internal-zone `ALERT`s on top; `BLOCK_FAILED`, sensor offline, security alerts.
 
 ---
 
-## 17. Konfigürasyon Referansı
+## 17. Configuration Reference
 
-İki tür konfigürasyon vardır ve bu ayrım bilinçlidir (ADR-011):
+There are two kinds of configuration, and the distinction is deliberate (ADR-011):
 
-| Tür | Nerede | Değişince |
+| Kind | Where | When changed |
 |---|---|---|
-| **Altyapı / sır** | Ortam değişkenleri (`.env`) | Servis yeniden başlatılır (kademeli) |
-| **Davranış / politika** | `policy/policy.yaml` | **Canlı yeniden yüklenir**, yeniden başlatma yok |
+| **Infrastructure / secrets** | Environment variables (`.env`) | Service is restarted (rolling) |
+| **Behavior / policy** | `policy/policy.yaml` | **Hot-reloaded**, no restart |
 
-### 17.1 Ortam Değişkenleri
+### 17.1 Environment Variables
 
-| Değişken | Servis | Örnek / varsayılan | Açıklama |
+| Variable | Service | Example / default | Description |
 |---|---|---|---|
-| `RABBITMQ_URL` | hepsi | `amqps://engine:***@rabbitmq:5671/` | Servise özel kullanıcı |
+| `RABBITMQ_URL` | all | `amqps://engine:***@rabbitmq:5671/` | Service-specific user |
 | `REDIS_URL` | engine, panel, action-agent | `redis://redis:6379/0` | |
-| `DATABASE_URL` | engine, panel, action-agent | `postgresql+asyncpg://...` | Servise özel DB rolü |
-| `ABUSEIPDB_API_KEY` | engine | — | Asla commit edilmez |
-| `VT_API_KEY` | engine | — | Asla commit edilmez |
-| `ENABLED_PROVIDERS` | engine | `geoip,abuseipdb,virustotal,mock` | Adaptör factory girdisi |
+| `DATABASE_URL` | engine, panel, action-agent | `postgresql+asyncpg://...` | Service-specific DB role |
+| `ABUSEIPDB_API_KEY` | engine | — | Never committed |
+| `VT_API_KEY` | engine | — | Never committed |
+| `ENABLED_PROVIDERS` | engine | `geoip,abuseipdb,virustotal,mock` | Adapter factory input |
 | `SCORING_STRATEGY` | engine | `weighted_v1` | |
 | `POLICY_FILE` | engine | `/etc/threatnet/policy.yaml` | |
-| `POLICY_RELOAD_INTERVAL_S` | engine | `5` | Dosya değişikliği yoklama aralığı |
-| `ENGINE_INSTANCE_ID` | engine | `engine-a` | Log ve metriklerde ayırt etmek için |
+| `POLICY_RELOAD_INTERVAL_S` | engine | `5` | File change polling interval |
+| `ENGINE_INSTANCE_ID` | engine | `engine-a` | To tell instances apart in logs and metrics |
 | `GEOIP_DB_PATH` | engine | `/data/GeoLite2-ASN.mmdb` | |
-| `MOCK_REPUTATION_FILE` | engine | `/etc/threatnet/mock_reputation.json` | Lab IP itibarları |
-| `REPLAY_MODE` | attack-sim | `false` | Bölüm 13.2 replay demo |
-| `SENSOR_ID` | sensor-agent | `ssh-01` | RabbitMQ kullanıcı adıyla aynı |
+| `MOCK_REPUTATION_FILE` | engine | `/etc/threatnet/mock_reputation.json` | Lab IP reputations |
+| `REPLAY_MODE` | attack-sim | `false` | Section 13.2 replay demo |
+| `SENSOR_ID` | sensor-agent | `ssh-01` | Same as the RabbitMQ username |
 | `SENSOR_TYPE` | sensor-agent | `honeypot_ssh` | |
-| `SENSOR_ZONE` | sensor-agent | `dmz` | Yalnızca heartbeat'te beyan; yetkili kaynak sensör kaydıdır |
+| `SENSOR_ZONE` | sensor-agent | `dmz` | Only declared in the heartbeat; the authoritative source is the sensor registry |
 | `SENSOR_LOG_PATH` | sensor-agent | `/cowrie/var/log/cowrie/cowrie.json` | |
 | `SENSOR_BUFFER_PATH` | sensor-agent | `/var/lib/agent/buffer.jsonl` | |
 | `SENSOR_BUFFER_MAX_MB` | sensor-agent | `100` | |
 | `HEARTBEAT_INTERVAL_S` | sensor-agent | `30` | |
-| `PASSWORD_HMAC_KEY` | sensor-agent | — | Bölüm 20 |
+| `PASSWORD_HMAC_KEY` | sensor-agent | — | Section 20 |
 | `FIREWALL_ADAPTER` | action-agent | `ipset` | `ipset` \| `dryrun` |
 | `IPSET_NAME` | action-agent | `threatnet_block` | |
-| `PANEL_SECRET_KEY` | panel | — | Oturum imzalama |
-| `LOG_LEVEL` | hepsi | `INFO` | |
+| `PANEL_SECRET_KEY` | panel | — | Session signing |
+| `LOG_LEVEL` | all | `INFO` | |
 | `METRICS_PORT` | engine, action-agent, panel | `9100` | |
 
-### 17.2 `policy.yaml` (tam örnek)
+### 17.2 `policy.yaml` (full example)
 
 ```yaml
-version: 7                      # Her değişiklikte artırılır; her karara policy_version olarak yazılır
+version: 7                      # Incremented on every change; written to every decision as policy_version
 windows:
   behavior_seconds: 600
   spread_seconds: 600
@@ -911,7 +916,7 @@ scoring:
   strategy: weighted_v1
   weights: { behavior: 0.40, reputation: 0.35, spread: 0.25 }
   repeat_offender_bonus: 10
-  event_scores:                 # Yeni olay türü = buraya bir satır (kod değişikliği yok)
+  event_scores:                 # New event type = one line here (no code change)
     connection: 10
     http_probe: 10
     login_failed: { base: 20, per_event: 2, max: 50 }
@@ -919,13 +924,13 @@ scoring:
     login_success: 70
     command: 80
     file_download: 100
-  unknown_event_score: 15       # Hoşgörülü okuyucu: tanınmayan tür reddedilmez
+  unknown_event_score: 15       # Tolerant reader: unknown types are not rejected
   spread_scores: { "1": 0, "2": 60, "3+": 100 }
   source_confidence:
     honeypot_ssh: 1.0
     honeypot_http: 1.0
     auth_log: 0.5
-    default: 0.5                # Politikada tanımlı olmayan yeni sensör türleri
+    default: 0.5                # New sensor types not defined in the policy
 
 decision:
   auto_block_threshold: 80
@@ -933,7 +938,7 @@ decision:
   approval_timeout_minutes: 240
   zone_rules:
     dmz: score_based
-    internal: alert             # Skordan bağımsız ALERT
+    internal: alert             # Score-independent ALERT
 
 ttl:
   initial_seconds: 3600
@@ -941,183 +946,185 @@ ttl:
   max_seconds: 86400
 
 enrichment:
-  skip_external_for_event_types_only: [connection, http_probe]   # Kota koruması
+  skip_external_for_event_types_only: [connection, http_probe]   # Quota protection
   virustotal_when_abuseipdb_between: [20, 79]
   cache_ttl_seconds: { abuseipdb: 21600, virustotal: 43200, negative: 3600 }
   timeout_seconds: 3
   circuit_breaker: { failure_threshold: 5, open_seconds: 60 }
 
-whitelist_static:               # Panelden silinemez; yalnızca bu dosyadan değişir
+whitelist_static:               # Cannot be deleted from the panel; changed only in this file
   - 172.20.0.0/16               # mgmt_net
   - 172.21.0.1/32               # gateway
-  - 10.99.0.5/32                # kurumun zafiyet tarayıcısı (örnek)
+  - 10.99.0.5/32                # the organization's vulnerability scanner (example)
 ```
 
-### 17.3 Canlı Yeniden Yükleme Kuralları
+### 17.3 Hot Reload Rules
 
-1. Motor dosyanın değişiklik zamanını `POLICY_RELOAD_INTERVAL_S` aralıkla yoklar; ayrıca `config.reload` fanout mesajıyla anında tetiklenebilir.
-2. Yeni dosya Pydantic ile doğrulanır. **Geçersizse eski politika korunur**, alarm üretilir.
-3. `version` önceki sürümden büyük değilse yükleme reddedilir.
-4. Geçerli politika atomik olarak değiştirilir (işlenmekte olan olay eski sürümle tamamlanır).
-5. Her politika sürümü `config_versions` tablosuna içeriği ve yükleyen kişiyle birlikte yazılır; her karar `policy_version` taşır. Böylece "bu karar hangi kurallarla verildi?" sorusu her zaman cevaplanabilir.
-6. İki motor örneği aynı dosyayı okur; kısa süreli sürüm farkı kabul edilir (kararlar hangi sürümle verildiğini zaten kaydeder).
+1. The engine polls the file's modification time every `POLICY_RELOAD_INTERVAL_S`; it can also be triggered immediately with a `config.reload` fanout message.
+2. The new file is validated with Pydantic. **If invalid, the old policy is kept** and an alert is raised.
+3. If `version` is not greater than the previous version, the load is rejected.
+4. The valid policy is swapped atomically (an event in flight completes with the old version).
+5. Every policy version is written to the `config_versions` table with its content and who loaded it; every decision carries `policy_version`. So the question "which rules was this decision made with?" can always be answered.
+6. Both engine instances read the same file; a brief version difference is acceptable (decisions record which version they used anyway).
 
 ---
 
-## 18. Evrim ve Kesintisiz Değişiklik
+## 18. Evolution and Uninterrupted Change
 
-Hedef (NFR-06): Kurum yeni honeypot veya sensör eklediğinde ya da motor güncellendiğinde sistem bakıma alınmaz, olay kaybolmaz.
+Goal (NFR-06): when the organization adds a new honeypot or sensor, or the engine is updated, the system is not taken down for maintenance and no events are lost.
 
-### 18.1 Değişiklik Türleri
+### 18.1 Types of Change
 
-| Değişiklik | Örnek | Ne değişir? | Kesinti |
+| Change | Example | What changes? | Downtime |
 |---|---|---|---|
-| Aynı türden yeni sensör | Yeni SSH honeypot | Hiçbir kod; yalnızca kimlik bilgisi + konteyner | Yok |
-| Yeni sensör türü, bilinen olay türleri | Telnet / RDP honeypot | Yalnızca o sensörün parser'ı (sensörle birlikte dağıtılır) | Yok |
-| Yeni olay türü veya puan ayarı | `smb_access` | `policy.yaml` | Yok (canlı yükleme) |
-| Yeni istihbarat kaynağı / puanlama stratejisi | Yeni adaptör | Motor kodu | Yok (kademeli güncelleme) |
-| Şema değişikliği | Yeni opsiyonel alan | `shared/` + ADR | Yok (yalnızca eklemeli) |
-| Aracı / veritabanı güncellemesi | RabbitMQ sürümü | Altyapı | **Var** (prototipte kümeleme yok) |
+| New sensor of an existing type | New SSH honeypot | No code; only credentials + container | None |
+| New sensor type, known event types | Telnet / RDP honeypot | Only that sensor's parser (deployed with the sensor) | None |
+| New event type or score adjustment | `smb_access` | `policy.yaml` | None (hot reload) |
+| New intelligence source / scoring strategy | New adapter | Engine code | None (rolling update) |
+| Schema change | New optional field | `shared/` + ADR | None (additive only) |
+| Broker / database upgrade | RabbitMQ version | Infrastructure | **Yes** (no clustering in the prototype) |
 
-### 18.2 İlkeler
+### 18.2 Principles
 
-1. **Normalizasyon sınırda (ADR-013):** Her sensör ajanı kendi formatını ortak şemaya çevirir. Çekirdek, sensör çeşitliliğinden etkilenmez (bozulma önleme katmanı).
-2. **Hoşgörülü okuyucu:** Motor tanımadığı olay türünü reddetmez, `unknown_event_score` ile işler ve panelde "eşlenmemiş olay türü" uyarısı verir. Sensör motordan önce güncellenebilir.
-3. **Yalnızca eklemeli şema:** Alan silinmez, anlamı değişmez, yeniden adlandırılmaz. Yeni alanlar opsiyoneldir. `schema_version` ana sürümü yalnızca kırıcı değişiklikte artar; bu durumda yeni kuyruk (`raw-events.v2`) açılır ve iki sürüm bir süre paralel çalışır.
-4. **Durumsuz motor ve rakip tüketiciler (ADR-012):** Motorun belleğinde kaybedilecek durum yoktur. İki örnek (`engine-a`, `engine-b`) aynı kuyruğu dinler.
-5. **Konfigürasyon canlı, kod kademeli (ADR-011):** Çalışan sürece dinamik kod yüklenmez.
+1. **Normalization at the edge (ADR-013):** Every sensor agent converts its own format into the common schema. The core is unaffected by sensor diversity (anti-corruption layer).
+2. **Tolerant reader:** The engine does not reject an unknown event type; it processes it with `unknown_event_score` and shows an "unmapped event type" warning on the panel. A sensor can be updated before the engine.
+3. **Additive-only schema:** Fields are not deleted, their meaning does not change, they are not renamed. New fields are optional. The major `schema_version` is incremented only for a breaking change; in that case a new queue (`raw-events.v2`) is opened and both versions run in parallel for a while.
+4. **Stateless engine and competing consumers (ADR-012):** The engine holds no state in memory that could be lost. Two instances (`engine-a`, `engine-b`) consume the same queue.
+5. **Configuration hot, code rolled (ADR-011):** No code is loaded dynamically into a running process.
 
-### 18.3 Motorun Kademeli Güncellenmesi
+### 18.3 Rolling Update of the Engine
 
-Docker Compose'da replikalar tek seferde yeniden oluşturulduğu için iki ayrı servis tanımlanır: `engine-a` ve `engine-b`.
+Because Docker Compose recreates replicas all at once, two separate services are defined: `engine-a` and `engine-b`.
 
 ```bash
-make engine-rollout        # aşağıdaki adımları sırayla çalıştırır
+make engine-rollout        # runs the steps below in order
 # 1. docker compose up -d --no-deps --build engine-a
-# 2. engine-a sağlık kontrolü geçene kadar bekle (/health = ready, kuyruğa bağlı)
+# 2. wait until engine-a passes its health check (/health = ready, bound to the queue)
 # 3. docker compose up -d --no-deps --build engine-b
-# 4. engine-b sağlık kontrolü
+# 4. engine-b health check
 ```
 
-### 18.4 Düzgün Kapanma (graceful shutdown)
+### 18.4 Graceful Shutdown
 
-`SIGTERM` alındığında:
-1. Yeni mesaj tüketimi durdurulur (`basic_cancel`).
-2. İşlenmekte olan mesajlar tamamlanır, veritabanına yazılır, ack'lenir (en fazla 20 sn).
-3. Bağlantılar kapatılır, süreç çıkar.
-4. 20 sn içinde bitmeyen mesajlar ack'lenmemiş kalır ve RabbitMQ tarafından diğer örneğe yeniden teslim edilir; idempotans sayesinde çift işleme olmaz.
+On `SIGTERM`:
+1. Stop consuming new messages (`basic_cancel`).
+2. In-flight messages are completed, written to the database and acked (at most 20 s).
+3. Connections are closed and the process exits.
+4. Messages not finished within 20 s remain unacked and RabbitMQ redelivers them to the other instance; idempotency prevents double processing.
 
-### 18.5 Sınırlar
+### 18.5 Limits
 
-RabbitMQ, PostgreSQL ve Redis prototipte tek örnektir; bunların kesintisiz güncellenmesi kümeleme (RabbitMQ quorum kuyrukları, PostgreSQL replikasyonu, Redis Sentinel) gerektirir ve kapsam dışıdır. Sensör ajanlarının yerel tamponu, aracı kısa süreli kesintilerinde olay kaybını önler.
+RabbitMQ, PostgreSQL and Redis are single instances in the prototype; upgrading them without interruption requires clustering (RabbitMQ quorum queues, PostgreSQL replication, Redis Sentinel) and is out of scope. The sensor agents' local buffer prevents event loss during short broker outages.
 
 ---
 
-## 19. Sistemin Güvenliği (STRIDE Tehdit Modeli)
+## 19. System Security (STRIDE Threat Model)
 
-Bir güvenlik sisteminin kendisi de hedeftir. Özellikle **meşru IP'leri engelletmek** (kendi kendine hizmet reddi) saldırgan için cazip bir hedeftir.
+A security system is itself a target. In particular, **getting legitimate IPs blocked** (self-inflicted denial of service) is an attractive goal for an attacker.
 
-**STRIDE:** S = Kimlik sahteciliği, T = Kurcalama, R = İnkâr, I = Bilgi ifşası, D = Hizmet reddi, E = Yetki yükseltme.
+**STRIDE:** S = Spoofing, T = Tampering, R = Repudiation, I = Information disclosure, D = Denial of service, E = Elevation of privilege.
 
-| No | Tehdit | STRIDE | Hedef | Önlem | Kalan risk |
+| No | Threat | STRIDE | Target | Mitigation | Residual risk |
 |---|---|---|---|---|---|
-| T-01 | Sahte sensörün sahte olay basması | S, T | Mesaj aracısı | Sensör başına kimlik bilgisi, topic yetkilendirmesi, `user_id` doğrulaması, karantina (Bölüm 12) | Düşük |
-| T-02 | Ele geçirilmiş gerçek sensörün sahte olaylarla meşru IP engelletmesi | T | Karar motoru | Tek sensörden gelen olayda `spread` bileşeni 0; statik beyaz liste; TTL; sensör başına olay hızı anomalisi alarmı | **Orta** — kabul edilen risk, raporlanır |
-| T-03 | IP sahteciliği (spoofing) ile meşru bir IP'yi engelletme | S | Karar motoru | Skoru yükselten olaylar (`login_*`, `command`, `file_download`, `http_exploit_attempt`) tamamlanmış TCP oturumu gerektirir ve sahte kaynak IP ile üretilemez. Yalnızca `connection` olayı olan IP en fazla 10 davranış puanı alır (NFR-10) | Düşük |
-| T-04 | Dış istihbarat verisinin zehirlenmesi (bir IP'nin kasıtlı olarak kötü raporlanması) | T | Zenginleştirme | İtibar tek başına eşiği aşamaz: davranış olmadan en fazla `0.35 × 100 = 35` puan. HTTPS, yanıt alanlarının doğrulanması | Düşük |
-| T-05 | Mesaj aracısının dinlenmesi veya mesaj enjekte edilmesi | I, T | RabbitMQ | TLS (`amqps`), servis başına en az yetkili kullanıcı, `mgmt_net` izolasyonu | Düşük |
-| T-06 | Panelin ele geçirilip kritik IP'lerin engellenmesi veya engellerin kaldırılması | E, T | Panel | Oturum tabanlı kimlik doğrulama, argon2 şifre özeti, CSRF koruması, giriş denemesi sınırı, rol ayrımı (`analyst` / `admin`), statik beyaz listenin panelden değiştirilememesi, tüm işlemlerin denetim kaydı | Orta |
-| T-07 | Denetim kaydının silinmesi veya değiştirilmesi | R | PostgreSQL | Uygulama DB rolünün `audit_log` üzerinde yalnızca `INSERT` yetkisi; her satır bir önceki satırın özetini içerir (hash zinciri); zincir doğrulama komutu (ADR-014) | Düşük |
-| T-08 | Olay seliyle sistemin boğulması | D | Hat | Ajan tarafında sensör başına hız sınırı, kuyruk uzunluk sınırı ve `reject-publish` taşma politikası (ajan yerel tampona geçer), `prefetch` sınırı, kuyruk derinliği alarmı (ADR-016) | Orta |
-| T-09 | Honeypot'un ele geçirilip iç ağa sıçrama noktası olarak kullanılması | E | Ağ | Honeypot konteynerlerinde dışa çıkış yasak, yalnızca ajan `mgmt_net`'e erişir, honeypot ve ajan ayrı konteyner | Düşük |
-| T-10 | API anahtarları ve sırların sızması | I | Depo, log | Ortam değişkenleri, `.env` git dışı, CI'da sır taraması (gitleaks), log'larda sır maskeleme | Düşük |
-| T-11 | Sistemin kendi altyapısını engellemesi | D | Gateway | Yönetim ağı, gateway ve kurum tarayıcıları statik beyaz listede; aksiyon ajanında ikinci beyaz liste kontrolü | Düşük |
-| T-12 | Başka sensör kılığına girme | S | Registry | `user_id` ≠ `sensor_id` ise olay reddi ve güvenlik alarmı | Düşük |
+| T-01 | A fake sensor injects fake events | S, T | Message broker | Per-sensor credentials, topic authorization, `user_id` verification, quarantine (Section 12) | Low |
+| T-02 | A compromised real sensor gets a legitimate IP blocked with fake events | T | Decision engine | `spread` component is 0 for events from a single sensor; static whitelist; TTL; per-sensor event rate anomaly alert | **Medium** — accepted risk, reported |
+| T-03 | Getting a legitimate IP blocked via IP spoofing | S | Decision engine | Score-raising events (`login_*`, `command`, `file_download`, `http_exploit_attempt`) require a completed TCP session and cannot be produced with a spoofed source IP. An IP with only `connection` events scores at most 10 behavior points (NFR-10) | Low |
+| T-04 | Poisoning of external intelligence data (deliberately reporting an IP as bad) | T | Enrichment | Reputation alone cannot cross the threshold: without behavior at most `0.35 × 100 = 35` points. HTTPS, validation of response fields | Low |
+| T-05 | Eavesdropping on or injecting messages into the message broker | I, T | RabbitMQ | TLS (`amqps`), least-privilege user per service, `mgmt_net` isolation | Low |
+| T-06 | The panel is compromised and critical IPs are blocked or blocks are removed | E, T | Panel | Session-based authentication, argon2 password hashing, CSRF protection, login attempt limit, role separation (`analyst` / `admin`), static whitelist not modifiable from the panel, audit log of all operations | Medium |
+| T-07 | The audit log is deleted or modified | R | PostgreSQL | The application DB role has only `INSERT` on `audit_log`; each row contains the hash of the previous row (hash chain); chain verification command (ADR-014) | Low |
+| T-08 | Flooding the system with events | D | Pipeline | Per-sensor rate limit in the agent, queue length limit and `reject-publish` overflow policy (the agent switches to its local buffer), `prefetch` limit, queue depth alert (ADR-016) | Medium |
+| T-09 | A honeypot is compromised and used as a jump point into the internal network | E | Network | Outbound traffic forbidden in honeypot containers, only the agent reaches `mgmt_net`, honeypot and agent in separate containers | Low |
+| T-10 | Leakage of API keys and secrets | I | Repository, logs | Environment variables, `.env` not in git, secret scanning in CI (gitleaks), secret masking in logs | Low |
+| T-11 | The system blocks its own infrastructure | D | Gateway | Management network, gateway and the organization's scanners on the static whitelist; second whitelist check in the action agent | Low |
+| T-12 | Impersonating another sensor | S | Registry | If `user_id` ≠ `sensor_id`, event rejected and security alert | Low |
 
-Ayrıntılı tehdit senaryoları ve test eşlemesi: `docs/security/stride.md`. Güvenlik testleri: Bölüm 29.
+Detailed threat scenarios and test mapping: `docs/security/stride.md`. Security tests: Section 29.
 
 ---
 
-## 20. Veri Koruma ve Saklama
+## 20. Data Protection and Retention
 
-> Bu bölüm teknik bir tasarım kararıdır, hukuki görüş değildir. Gerçek bir kurulumda kurumun hukuk/KVKK birimiyle değerlendirilmelidir. Prototipte yalnızca lab içinde üretilen sentetik veri işlenir.
+> This section is a technical design decision, not a legal opinion. In a real deployment it must be reviewed with the organization's legal/KVKK (Turkish Personal Data Protection Law) unit. The prototype processes only synthetic data generated inside the lab.
 
-### 20.1 Veri Kategorileri
+### 20.1 Data Categories
 
-| Veri | Neden hassas? | İşlem |
+| Data | Why sensitive? | Handling |
 |---|---|---|
-| Kaynak IP adresi | Kişisel veri sayılabilir | Güvenlik amacıyla saklanır; saklama süresi sınırlı |
-| Denenen kullanıcı adı | Gerçek hesap adlarını ifşa edebilir | Açık saklanır (analiz için gerekli), yalnızca yetkili roller görür |
-| Denenen şifre | Başka yerlerden sızdırılmış **gerçek kişilerin** şifreleri olabilir | **Açık metin asla saklanmaz** (aşağıda) |
-| Çalıştırılan komutlar | Saldırgan davranışı | Saklanır |
-| İndirilen dosya | Zararlı yazılım | Dosya saklanmaz; yalnızca URL ve SHA-256 |
-| Analist hesap bilgileri | Kişisel veri | argon2 özeti; denetim kaydında kullanıcı adı |
+| Source IP address | May count as personal data | Stored for security purposes; limited retention |
+| Attempted username | May reveal real account names | Stored in clear (needed for analysis), visible only to authorized roles |
+| Attempted password | May be **real people's** passwords leaked elsewhere | **Plaintext is never stored** (below) |
+| Executed commands | Attacker behavior | Stored |
+| Downloaded file | Malware | File not stored; only URL and SHA-256 |
+| Analyst account data | Personal data | argon2 hash; username in the audit log |
 
-### 20.2 Şifre İşleme
+### 20.2 Password Handling
 
-Sensör ajanı, şifreyi mesaj aracısına göndermeden **önce** dönüştürür:
+The sensor agent transforms the password **before** sending it to the message broker:
 
 ```json
 "details": {
   "username": "root",
-  "password_masked": "1****6",          // ilk ve son karakter + uzunluk
-  "password_hmac": "9f2c…",             // HMAC-SHA256(PASSWORD_HMAC_KEY, şifre)
+  "password_masked": "1****6",          // first and last character + length
+  "password_hmac": "9f2c…",             // HMAC-SHA256(PASSWORD_HMAC_KEY, password)
   "password_length": 6
 }
 ```
 
-HMAC sayesinde "bu şifre kaç farklı IP tarafından denendi?" gibi frekans analizleri yapılabilir, ama şifrenin kendisi geri elde edilemez. Anahtar yalnızca sensör ajanlarında bulunur.
+**Short-password rule:** For passwords of length 4 or less, `password_masked` consists entirely of asterisks (e.g. `"****"`); otherwise first and last character would largely expose 2–3 character passwords. If `PASSWORD_HMAC_KEY` is missing or empty, the sensor agent does not start.
 
-### 20.3 Saklama Süreleri
+Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this password?" are possible, but the password itself cannot be recovered. The key exists only on the sensor agents.
 
-| Veri | Süre | Süre sonunda |
+### 20.3 Retention Periods
+
+| Data | Period | At the end of the period |
 |---|---|---|
-| Ham olaylar (`events`) | 30 gün | Silinir |
-| Zenginleştirme sonuçları | 30 gün | Silinir |
-| Kararlar ve aksiyonlar | 1 yıl | Silinir |
-| Denetim kaydı | 1 yıl | Arşivlenir (hash zinciri korunarak) |
-| 90 gün aktivitesi olmayan göstergeler | 90 gün | IP son okteti maskelenir |
-| Redis önbelleği | Bölüm 17.2'deki TTL'ler | Otomatik silinir |
+| Raw events (`events`) | 30 days | Deleted |
+| Enrichment results | 30 days | Deleted |
+| Decisions and actions | 1 year | Deleted |
+| Audit log | 1 year | Archived (hash chain preserved) |
+| Indicators with no activity for 90 days | 90 days | Last IP octet masked |
+| Redis cache | TTLs in Section 17.2 | Deleted automatically |
 
-Temizlik işi günlük çalışan bir zamanlanmış görevdir (`engine` içinde, tek örnekte kilitle çalışır).
+The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock).
 
-### 20.4 Erişim ve Aktarım
+### 20.4 Access and Transfer
 
-- Özel IP'ler hiçbir dış servise gönderilmez (FR-06).
-- Dış servislere yalnızca IP adresi gönderilir; olay içeriği, kullanıcı adı veya şifre asla gönderilmez.
-- Panelde ham olay detayları yalnızca `analyst` ve `admin` rollerine açıktır.
+- Private IPs are never sent to any external service (FR-06).
+- Only the IP address is sent to external services; event content, usernames or passwords are never sent.
+- On the panel, raw event details are only visible to the `analyst` and `admin` roles.
 
 ---
 
-## 21. Hata Modları
+## 21. Failure Modes
 
-Her AI ajanı ve geliştirici hata durumlarını bu tabloya göre ele alır; kendi çözümünü icat etmez.
+Every AI agent and developer handles failures according to this table; they do not invent their own solution.
 
-| Bileşen | Arıza | Algılama | Sistem davranışı | Kurtarma |
+| Component | Failure | Detection | System behavior | Recovery |
 |---|---|---|---|---|
-| RabbitMQ | Erişilemez | Bağlantı hatası, sağlık kontrolü | Sensör ajanları olayları yerel tampona yazar (en fazla `SENSOR_BUFFER_MAX_MB`); motor ve ajanlar üstel geri çekilme ile yeniden bağlanır | Bağlantı dönünce tampon sırayla boşaltılır; tampon dolarsa en eski `connection` olayları düşürülür ve sayısı raporlanır |
-| Analiz motoru (tek örnek) | Çöktü | Sağlık kontrolü, tüketici sayısı | Diğer örnek işi devralır | Otomatik yeniden başlatma |
-| Analiz motoru (iki örnek) | İkisi de kapalı | Kuyruk derinliği alarmı | Olaylar kuyrukta birikir, kayıp yok (NFR-02) | Açılınca birikmiş olaylar işlenir |
-| Redis | Erişilemez | Bağlantı hatası | **Bozulmuş mod:** önbellek ve hız sınırlayıcı yok → dış API çağrıları durdurulur (kota koruması), kayan pencereler PostgreSQL'den hesaplanır (yavaş), sensör durumu doğrudan veritabanından okunur. Panel bozulmuş modu gösterir | Redis dönünce normal moda geçilir; önbellek soğuk başlar |
-| PostgreSQL | Erişilemez | Bağlantı hatası | Motor kararı yazamaz → **ack göndermez** → mesajlar kuyrukta kalır (geri basınç). Yeni karar ve aksiyon üretilmez; mevcut engeller `ipset`'te TTL ile çalışmaya devam eder. Panel salt-okunur hata gösterir | Veritabanı dönünce kuyruk işlenir |
-| Dış istihbarat API'si | Timeout, 5xx, 429 | Devre kesici | `completeness=partial`, skor kalan bileşenlerle | Devre kesici yarı açık denemesi |
-| Aksiyon ajanı | Çöktü | `actions` kuyruğunda en eski mesaj > 30 sn | Engeller gecikir; alarm | Yeniden başlatılınca kuyruk işlenir |
-| Gateway / `ipset` | Komut başarısız | Çıkış kodu | 3 deneme (1, 2, 4 sn); sonra `failed`, gösterge `BLOCK_FAILED`, yüksek öncelikli alarm | Manuel müdahale; panelden yeniden deneme |
-| Sensör | Durdu | Heartbeat kesildi (90 sn) | `OFFLINE`, alarm | Heartbeat dönünce otomatik `ACTIVE` |
-| Panel | Çöktü | Sağlık kontrolü | Sistem otonom çalışmaya devam eder; onay bekleyen kararlar zaman aşımına kadar bekler | Yeniden başlatma |
-| `policy.yaml` | Geçersiz | Doğrulama hatası | Eski politika korunur, alarm | Dosya düzeltilir |
-| Zehirli mesaj | Parse edilemez | Doğrulama hatası | 3 denemeden sonra `*.dlq` kuyruğuna | Panelde DLQ sayacı; manuel inceleme |
-| Saat kayması | Sensör saati ileri | `timestamp` > alınma zamanı + 60 sn | Olay reddedilir, sensör uyarısı | Sensör NTP ayarı |
+| RabbitMQ | Unreachable | Connection error, health check | Sensor agents write events to their local buffer (up to `SENSOR_BUFFER_MAX_MB`); engine and agents reconnect with exponential backoff | When the connection returns the buffer is drained in order; if the buffer fills up the oldest `connection` events are dropped and their count is reported |
+| Analysis engine (one instance) | Crashed | Health check, consumer count | The other instance takes over | Automatic restart |
+| Analysis engine (both instances) | Both down | Queue depth alert | Events accumulate in the queue, no loss (NFR-02) | Accumulated events are processed on startup |
+| Redis | Unreachable | Connection error | **Degraded mode:** no cache and no rate limiter → external API calls are stopped (quota protection), sliding windows are computed from PostgreSQL (slow), sensor status is read directly from the database. The panel shows degraded mode | Normal mode when Redis returns; the cache starts cold |
+| PostgreSQL | Unreachable | Connection error | The engine cannot write decisions → **sends no ack** → messages stay in the queue (backpressure). No new decisions or actions are produced; existing blocks keep working in `ipset` with their TTL. The panel shows a read-only error | The queue is processed when the database returns |
+| External intelligence API | Timeout, 5xx, 429 | Circuit breaker | `completeness=partial`, score from the remaining components | Circuit breaker half-open attempt |
+| Action agent | Crashed | Oldest message in the `actions` queue > 30 s | Blocks are delayed; alert | Queue is processed after restart |
+| Gateway / `ipset` | Command failed | Exit code | 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED`, high-priority alert | Manual intervention; retry from the panel |
+| Sensor | Stopped | Heartbeat stopped (90 s) | `OFFLINE`, alert | Automatically `ACTIVE` when the heartbeat returns |
+| Panel | Crashed | Health check | The system keeps working autonomously; pending decisions wait until timeout | Restart |
+| `policy.yaml` | Invalid | Validation error | Old policy kept, alert | File is fixed |
+| Poison message | Cannot be parsed | Validation error | To the `*.dlq` queue after 3 attempts | DLQ counter on the panel; manual review |
+| Clock skew | Sensor clock ahead | `timestamp` > receive time + 60 s | Event rejected, sensor warning | Sensor NTP configuration |
 
-Genel kural: **Önce yaz, sonra yayınla, en son ack.** Bir adım başarısız olursa ack gönderilmez; mesaj yeniden teslim edilir, idempotans çift işlemeyi engeller.
+General rule: **Write first, then publish, ack last.** If a step fails no ack is sent; the message is redelivered and idempotency prevents double processing.
 
 ---
 
-## 22. Gözlemlenebilirlik
+## 22. Observability
 
-### 22.1 Log Formatı
+### 22.1 Log Format
 
-Tüm servisler tek satır JSON log üretir (`shared/threatnet_shared/logging.py`):
+All services produce single-line JSON logs (`shared/threatnet_shared/logging.py`):
 
 ```json
 {"ts":"2026-10-05T03:12:45.101Z","level":"INFO","service":"engine","instance":"engine-a",
@@ -1125,27 +1132,27 @@ Tüm servisler tek satır JSON log üretir (`shared/threatnet_shared/logging.py`
  "stage":"score","msg":"score computed","score":86,"policy_version":7,"duration_ms":4}
 ```
 
-### 22.2 Uçtan Uca İzleme (korelasyon)
+### 22.2 End-to-End Tracing (correlation)
 
-- `RawEvent.event_id` hat boyunca her log satırında taşınır.
-- `Decision.triggering_event_id` kararı tetikleyen olayı gösterir.
-- `BlockCommand.decision_id` aksiyonu karara bağlar.
-- Sonuç: bir engelden geriye doğru olay → zenginleştirme → skor → karar → aksiyon zinciri hem veritabanından hem log'lardan kurulabilir (NFR-08).
+- `RawEvent.event_id` is carried in every log line throughout the pipeline.
+- `Decision.triggering_event_id` points to the event that triggered the decision.
+- `BlockCommand.decision_id` links the action to the decision.
+- Result: from a block, the chain event → enrichment → score → decision → action can be reconstructed backwards from both the database and the logs (NFR-08).
 
-### 22.3 Zaman Damgaları (gecikme ölçümü için)
+### 22.3 Timestamps (for latency measurement)
 
-| Alan | Kim yazar | Anlamı |
+| Field | Written by | Meaning |
 |---|---|---|
-| `timestamp` | sensör ajanı | Olayın sensörde gerçekleştiği an |
-| `received_at` | motor | Olayın motora ulaştığı an |
-| `decided_at` | motor | Kararın verildiği an |
-| `executed_at` | aksiyon ajanı | `ipset` komutunun başarıyla tamamlandığı an |
+| `timestamp` | sensor agent | The moment the event happened on the sensor |
+| `received_at` | engine | The moment the event reached the engine |
+| `decided_at` | engine | The moment the decision was made |
+| `executed_at` | action agent | The moment the `ipset` command completed successfully |
 
-Tespit→engel süresi = `executed_at − timestamp` (ilk tetikleyici olay). Aşama bazında: sensör→motor, motor içi, motor→aksiyon.
+Detection→block time = `executed_at − timestamp` (first triggering event). Per stage: sensor→engine, inside the engine, engine→action.
 
-### 22.4 Metrikler (Prometheus, `/metrics`)
+### 22.4 Metrics (Prometheus, `/metrics`)
 
-| Metrik | Tür | Etiketler |
+| Metric | Type | Labels |
 |---|---|---|
 | `threatnet_events_received_total` | counter | `sensor_type`, `zone`, `event_type` |
 | `threatnet_pipeline_stage_seconds` | histogram | `stage` |
@@ -1153,40 +1160,40 @@ Tespit→engel süresi = `executed_at − timestamp` (ilk tetikleyici olay). Aş
 | `threatnet_queue_depth` | gauge | `queue` |
 | `threatnet_provider_requests_total` | counter | `provider`, `status` |
 | `threatnet_provider_quota_remaining` | gauge | `provider` |
-| `threatnet_circuit_state` | gauge (0 kapalı, 1 yarı açık, 2 açık) | `provider` |
+| `threatnet_circuit_state` | gauge (0 closed, 1 half-open, 2 open) | `provider` |
 | `threatnet_decisions_total` | counter | `outcome`, `zone` |
 | `threatnet_sensors` | gauge | `status` |
 | `threatnet_agent_buffer_bytes` | gauge | `sensor_id` |
 | `threatnet_policy_version` | gauge | — |
 
-Panelin "Sistem sağlığı" ekranı bu metriklerin özetini gösterir. Grafana opsiyoneldir.
+The panel's "System health" screen shows a summary of these metrics. Grafana is optional.
 
-### 22.5 Alarmlar
+### 22.5 Alerts
 
-Kuyruk derinliği > 5000, aksiyon gecikmesi > 30 sn, devre kesici açık > 5 dk, sensör `OFFLINE`, `BLOCK_FAILED`, DLQ'ya mesaj düşmesi, geçersiz politika, `user_id` uyuşmazlığı, `ALERT` (iç bölge). Alarmlar panelde gösterilir; prototipte e-posta/Slack entegrasyonu yoktur.
+Queue depth > 5000, action delay > 30 s, circuit breaker open > 5 min, sensor `OFFLINE`, `BLOCK_FAILED`, a message landing in a DLQ, invalid policy, `user_id` mismatch, `ALERT` (internal zone). Alerts are shown on the panel; there is no e-mail/Slack integration in the prototype.
 
 ---
 
-## 23. Kapasite Varsayımları
+## 23. Capacity Assumptions
 
-| Parametre | Lab değeri | Tasarım hedefi |
+| Parameter | Lab value | Design target |
 |---|---|---|
-| Sensör sayısı | 4 (2 SSH, 1 HTTP, 1 iç ağ SSH) | 10 |
-| Sürekli olay hızı | < 10 olay/sn | 200 olay/sn |
-| Tepe olay hızı | Yük testiyle | 1000 olay/sn, 60 sn, kayıpsız (kuyruk tamponlar) |
-| Günlük farklı genel IP | Replay modunda ~100 | 10.000 |
-| Olay boyutu | ~1 KB | ~1 KB |
-| 30 günlük olay depolama | < 1 GB | 200 olay/sn'de yaklaşık 500 GB — gerçek kurulumda saklama süresi veya özetleme gözden geçirilmeli |
+| Number of sensors | 4 (2 SSH, 1 HTTP, 1 internal SSH) | 10 |
+| Sustained event rate | < 10 events/s | 200 events/s |
+| Peak event rate | Via load test | 1000 events/s, 60 s, lossless (the queue buffers) |
+| Distinct public IPs per day | ~100 in replay mode | 10,000 |
+| Event size | ~1 KB | ~1 KB |
+| 30-day event storage | < 1 GB | about 500 GB at 200 events/s — retention or aggregation must be reconsidered in a real deployment |
 
-**Kota hesabı:** Günde 10.000 farklı genel IP varsayımında AbuseIPDB'nin ücretsiz günlük kotası yetmez. Bu yüzden katmanlı politika (Bölüm 13.2) iki filtre uygular: yalnızca `connection`/`http_probe` olayı olan IP'ler dışarıda sorgulanmaz ve sonuçlar 6 saat önbellekte tutulur. Kalan ihtiyaç kotayı aşarsa hız sınırlayıcı `rate_limited` döner ve skor iç verilerle hesaplanır. Bu, gerçek kurulumda ücretli plan ihtiyacını gösteren bir bulgu olarak raporlanır.
+**Quota calculation:** Assuming 10,000 distinct public IPs per day, AbuseIPDB's free daily quota is not enough. Therefore the tiered policy (Section 13.2) applies two filters: IPs with only `connection`/`http_probe` events are not queried externally, and results are cached for 6 hours. If the remaining demand exceeds the quota, the rate limiter returns `rate_limited` and the score is computed from internal data. This is reported as a finding that shows the need for a paid plan in a real deployment.
 
-**Yük testi:** `attack-sim/load_gen.py` sentetik `RawEvent`'leri doğrudan kuyruğa basar (honeypot'u atlayarak); QS-12 bununla ölçülür.
+**Load test:** `attack-sim/load_gen.py` publishes synthetic `RawEvent`s directly to the queue (bypassing the honeypot); QS-12 is measured with it.
 
 ---
 
-## 24. Diyagramlar (Mermaid)
+## 24. Diagrams (Mermaid)
 
-### 24.1 Sınıf diyagramı (çekirdek arayüzler)
+### 24.1 Class diagram (core interfaces)
 
 ```mermaid
 classDiagram
@@ -1239,191 +1246,191 @@ classDiagram
     FirewallAdapter <|.. DryRunFirewallAdapter
 ```
 
-### 24.2 Sekans diyagramı — brute-force'tan otomatik engellemeye
+### 24.2 Sequence diagram — from brute-force to automatic block
 
 ```mermaid
 sequenceDiagram
-    participant Att as Saldırgan
+    participant Att as Attacker
     participant HP as SSH Honeypot
     participant SA as Sensor Agent
     participant MQ as RabbitMQ
-    participant EN as Analiz Motoru
+    participant EN as Analysis Engine
     participant RC as Redis
     participant TI as AbuseIPDB
     participant DB as PostgreSQL
-    participant AA as Aksiyon Ajanı
+    participant AA as Action Agent
     participant GW as Gateway (ipset)
     participant UI as Panel
 
-    Att->>HP: SSH giriş denemeleri
-    HP->>SA: cowrie.json satırı
+    Att->>HP: SSH login attempts
+    HP->>SA: cowrie.json line
     SA->>MQ: RawEvent (login_failed)
     MQ->>EN: raw-events
-    EN->>EN: Normalize + pencere sayaçları
-    EN->>RC: ti:abuseipdb:{ip} var mı?
-    alt Önbellekte yok
-        EN->>RC: Token al (rate limit)
+    EN->>EN: Normalize + window counters
+    EN->>RC: ti:abuseipdb:{ip} exists?
+    alt Not in cache
+        EN->>RC: Take token (rate limit)
         EN->>TI: GET /check
         TI-->>EN: abuseConfidenceScore
-        EN->>RC: Sonucu önbelleğe yaz
+        EN->>RC: Write result to cache
     end
-    EN->>EN: Skor hesapla + politika
+    EN->>EN: Compute score + policy
     EN->>DB: Decision + breakdown (transaction)
-    EN->>MQ: decisions (yayın) + actions (BlockCommand)
+    EN->>MQ: decisions (publish) + actions (BlockCommand)
     EN->>MQ: ack
-    MQ->>UI: Canlı karar (WebSocket)
+    MQ->>UI: Live decision (WebSocket)
     MQ->>AA: BlockCommand
-    AA->>AA: Beyaz liste tekrar kontrol
+    AA->>AA: Re-check whitelist
     AA->>GW: ipset add ip timeout 3600
-    AA->>DB: Aksiyon + audit_log
-    Att-xGW: Sonraki paketler düşürülür
+    AA->>DB: Action + audit_log
+    Att-xGW: Subsequent packets are dropped
 ```
-### 24.3 Durum diyagramı — tehdit göstergesi
+### 24.3 State diagram — threat indicator
 
 ```mermaid
 stateDiagram-v2
     [*] --> DETECTED
     DETECTED --> ENRICHED
     ENRICHED --> SCORED
-    SCORED --> BLOCKED: dmz ve skor ≥ 80
-    SCORED --> PENDING_APPROVAL: dmz ve 50 ≤ skor < 80
-    SCORED --> MONITORING: skor < 50 / beyaz liste / karantina sensörü
-    SCORED --> ALERTED: internal bölge
-    PENDING_APPROVAL --> BLOCKED: analist onayı / skor ≥ 80'e yükseldi
-    PENDING_APPROVAL --> MONITORING: analist reddi / zaman aşımı
-    BLOCKED --> BLOCK_FAILED: ipset hatası (3 deneme)
-    BLOCK_FAILED --> BLOCKED: manuel yeniden deneme
-    BLOCKED --> EXPIRED: TTL bitti
-    BLOCKED --> MONITORING: manuel kaldırma
-    ALERTED --> MONITORING: analist kapattı
-    EXPIRED --> SCORED: yeni olay
-    MONITORING --> SCORED: yeni olay
+    SCORED --> BLOCKED: dmz and score ≥ 80
+    SCORED --> PENDING_APPROVAL: dmz and 50 ≤ score < 80
+    SCORED --> MONITORING: score < 50 / whitelisted / quarantined sensor
+    SCORED --> ALERTED: internal zone
+    PENDING_APPROVAL --> BLOCKED: analyst approval / score rose to ≥ 80
+    PENDING_APPROVAL --> MONITORING: analyst rejection / timeout
+    BLOCKED --> BLOCK_FAILED: ipset error (3 retries)
+    BLOCK_FAILED --> BLOCKED: manual retry
+    BLOCKED --> EXPIRED: TTL ended
+    BLOCKED --> MONITORING: manual removal
+    ALERTED --> MONITORING: analyst closed
+    EXPIRED --> SCORED: new event
+    MONITORING --> SCORED: new event
 ```
 
-### 24.4 Durum diyagramı — sensör
+### 24.4 State diagram — sensor
 
 ```mermaid
 stateDiagram-v2
-    [*] --> QUARANTINED: ilk heartbeat
-    QUARANTINED --> ACTIVE: yönetici onayı
-    QUARANTINED --> REJECTED: yönetici reddi
-    ACTIVE --> OFFLINE: 90 sn heartbeat yok
-    OFFLINE --> ACTIVE: heartbeat geldi
-    ACTIVE --> QUARANTINED: meta veri değişti
-    ACTIVE --> DISABLED: yönetici
-    DISABLED --> ACTIVE: yönetici
+    [*] --> QUARANTINED: first heartbeat
+    QUARANTINED --> ACTIVE: administrator approval
+    QUARANTINED --> REJECTED: administrator rejection
+    ACTIVE --> OFFLINE: no heartbeat for 90 s
+    OFFLINE --> ACTIVE: heartbeat received
+    ACTIVE --> QUARANTINED: metadata changed
+    ACTIVE --> DISABLED: administrator
+    DISABLED --> ACTIVE: administrator
     REJECTED --> [*]
 ```
 
 ---
 
-## 25. Opsiyonel `auth_log` Sensörü
+## 25. Optional `auth_log` Sensor
 
-**Durum:** Faz 2, yalnızca çekirdek akış çalıştıktan sonra (hafta 10).
+**Status:** Phase 2, only after the core flow works (week 10).
 
-- Gerçekçi bir "üretim sunucusu" konteyneri (OpenSSH) `dmz_net`'e eklenir; `/var/log/auth.log` sensor-agent'a bağlanır.
-- `authlog_parser.py` `Failed password` ve `Invalid user` satırlarını `login_failed` olayına çevirir.
+- A realistic "production server" container (OpenSSH) is added to `dmz_net`; `/var/log/auth.log` is attached to a sensor agent.
+- `authlog_parser.py` converts `Failed password` and `Invalid user` lines into `login_failed` events.
 - `sensor_type = auth_log`, `source_confidence = 0.5`.
-- **Hiçbir hat kodu değişmez**; yalnızca yeni parser + konfigürasyon. Bu, genişletilebilirlik iddiasının canlı kanıtıdır.
-- Gösterilecek senaryo: yalnızca gerçek sunucuda şifre yanlış giren IP en fazla `MONITOR`/`PENDING` olur; aynı IP honeypot'a da dokunursa `AUTO_BLOCK`.
+- **No pipeline code changes**; only a new parser + configuration. This is the live proof of the extensibility claim.
+- Scenario to show: an IP that only mistypes a password on the real server reaches at most `MONITOR`/`PENDING`; if the same IP also touches a honeypot → `AUTO_BLOCK`.
 
 ---
 
-## 26. Kalite Senaryoları ve Ölçüm
+## 26. Quality Scenarios and Measurement
 
-Her senaryo SEI formatındadır: **kaynak → uyaran → ortam → yanıt → yanıt ölçüsü**.
+Each scenario uses the SEI format: **source → stimulus → environment → response → response measure**.
 
-| No | NFR | Uyaran ve ortam | Beklenen yanıt ve ölçü | Nasıl ölçülür |
+| No | NFR | Stimulus and environment | Expected response and measure | How it is measured |
 |---|---|---|---|---|
-| QS-01 | NFR-01 | Saldırgan normal yük altında 3 sensöre brute-force yapar | Ortalama tespit→engel < 10 sn, p95 < 15 sn | `attack-sim/latency_test.sh`, 20 deneme, `threatnet_detection_to_block_seconds` |
-| QS-02 | NFR-02 | Saldırı sürerken iki motor örneği de 5 dk durdurulur, 500 olay üretilir | 500/500 olay işlenir | `events` tablosu sayımı |
-| QS-03 | NFR-03 | Beyaz listedeki IP'den yoğun saldırı; ayrıca yalnızca `auth_log`'tan gelen yoğun hatalı giriş | 0 engel; `auth_log`-yalnız IP en fazla `PENDING_APPROVAL` | `actions` tablosu |
-| QS-04 | NFR-04 | Sensör sayısı 3'ten 10'a çıkarılır | Kod değişikliği yok; tüm sensörler `ACTIVE` olduktan sonra olayları işleniyor | `git diff` boş, `threatnet_sensors` |
-| QS-05 | NFR-05 | Yeni bir istihbarat adaptörü eklenir | Değişen dosyalar: yeni sınıf + test + `ENABLED_PROVIDERS` | `git diff --stat` |
-| QS-06 | NFR-06 | Saldırı sürerken yeni sensör türü eklenir, `policy.yaml` güncellenir ve motor kademeli güncellenir | Olay kaybı 0; işleme kesintisi 0 (her an en az bir motor örneği tüketiyor) | Olay sayımı, `threatnet_pipeline_stage_seconds` zaman serisinde boşluk yok |
-| QS-07 | NFR-07 | Mock API 500 döndürür | Hat devam eder, `completeness=partial`, devre kesici `OPEN` panelde görünür | Panel, metrik |
-| QS-08 | NFR-08 | Rastgele seçilmiş bir engel | Olay → zenginleştirme → skor kırılımı → politika sürümü → aksiyon zinciri panelden izlenir | Manuel inceleme |
-| QS-09 | NFR-09 | Kimlik bilgisi olmayan veya karantinadaki sensör yoğun sahte olay basar | 0 engel; yetkisiz bağlantı reddedilir; karantina olayları `MONITOR` | `tests/security/test_rogue_sensor.py` |
-| QS-10 | NFR-10 | (a) Sahte kaynak IP ile yalnızca SYN taraması, (b) itibarı 100 olan IP'den tek bağlantı | İkisi de `AUTO_BLOCK` olmaz | `tests/security/test_spoof_and_reputation.py` |
-| QS-11 | NFR-11 | Sistemde şifre araması | Veritabanı, log ve kuyruklarda açık metin şifre yok | Bilinen şifreyle `grep` + DB sorgusu |
-| QS-12 | NFR-12 | `load_gen.py` 60 sn 1000 olay/sn basar | Kayıp 0; kuyruk derinliği sonradan sıfıra iner | Metrikler |
+| QS-01 | NFR-01 | Under normal load, the attacker brute-forces 3 sensors | Mean detection→block < 10 s, p95 < 15 s | `attack-sim/latency_test.sh`, 20 runs, `threatnet_detection_to_block_seconds` |
+| QS-02 | NFR-02 | While under attack, both engine instances are stopped for 5 min, 500 events are produced | 500/500 events processed | Count in the `events` table |
+| QS-03 | NFR-03 | Heavy attack from a whitelisted IP; also heavy failed logins coming only from `auth_log` | 0 blocks; `auth_log`-only IP at most `PENDING_APPROVAL` | `actions` table |
+| QS-04 | NFR-04 | The number of sensors is raised from 3 to 10 | No code change; after all sensors are `ACTIVE` their events are processed | Empty `git diff`, `threatnet_sensors` |
+| QS-05 | NFR-05 | A new intelligence adapter is added | Changed files: new class + test + `ENABLED_PROVIDERS` | `git diff --stat` |
+| QS-06 | NFR-06 | While under attack, a new sensor type is added, `policy.yaml` is updated and the engine is rolled out | Event loss 0; processing interruption 0 (at every moment at least one engine instance is consuming) | Event count, no gap in the `threatnet_pipeline_stage_seconds` time series |
+| QS-07 | NFR-07 | The mock API returns 500 | The pipeline continues, `completeness=partial`, circuit breaker `OPEN` visible on the panel | Panel, metric |
+| QS-08 | NFR-08 | A randomly selected block | The chain event → enrichment → score breakdown → policy version → action can be traced from the panel | Manual inspection |
+| QS-09 | NFR-09 | A sensor without credentials, or a quarantined one, injects heavy fake events | 0 blocks; unauthorized connection rejected; quarantined events `MONITOR` | `tests/security/test_rogue_sensor.py` |
+| QS-10 | NFR-10 | (a) SYN-only scan with a spoofed source IP, (b) a single connection from an IP with reputation 100 | Neither becomes `AUTO_BLOCK` | `tests/security/test_spoof_and_reputation.py` |
+| QS-11 | NFR-11 | Search the system for passwords | No plaintext password in the database, logs or queues | `grep` with a known password + DB query |
+| QS-12 | NFR-12 | `load_gen.py` publishes 1000 events/s for 60 s | Loss 0; queue depth returns to zero afterwards | Metrics |
 
-Sonuçlar `docs/quality/` altında tablo ve grafik olarak raporlanır; ölçülen değer hedefi karşılamıyorsa bu bir **bulgu** olarak ATAM risk listesine eklenir, gizlenmez.
+Results are reported as tables and charts under `docs/quality/`; if a measured value misses the target, it is added to the ATAM risk list as a **finding**, not hidden.
 
 ---
 
-## 27. ATAM Analizi
+## 27. ATAM Analysis
 
-### 27.1 İş Hedefleri
+### 27.1 Business Goals
 
-1. Mesai dışı saatlerde insan müdahalesi olmadan temel koruma sağlamak.
-2. Analistin güvenebileceği, açıklanabilir otomasyon.
-3. Kurumun kendi hizmetlerini kesintiye uğratmamak.
-4. Sisteme yeni sensörlerin kesintisiz eklenebilmesi.
+1. Provide baseline protection outside working hours without human intervention.
+2. Explainable automation that analysts can trust.
+3. Do not disrupt the organization's own services.
+4. New sensors can be added without interruption.
 
-### 27.2 Fayda Ağacı
+### 27.2 Utility Tree
 
-Önem ve zorluk: **Y**üksek, **O**rta, **D**üşük. (Y,Y) senaryolar mimarinin en kritik noktalarıdır.
+Importance and difficulty: **H**igh, **M**edium, **L**ow. (H,H) scenarios are the most critical points of the architecture.
 
-| Kalite özelliği | İyileştirme | Senaryo | (Önem, Zorluk) |
+| Quality attribute | Refinement | Scenario | (Importance, Difficulty) |
 |---|---|---|---|
-| Performans | Gecikme | QS-01 tespit→engel < 10 sn | (Y, O) |
-| Performans | Verim | QS-12 tepe yük | (O, O) |
-| Erişilebilirlik | Bileşen arızası | QS-02 motor kapalıyken kayıpsızlık | (Y, D) |
-| Erişilebilirlik | Dış bağımlılık | QS-07 dış API çökmesi | (Y, D) |
-| Erişilebilirlik | Değişiklik sırasında | QS-06 kesintisiz evrim | (O, Y) |
-| Doğruluk | Yanlış pozitif | QS-03 beyaz liste ve `auth_log` | (Y, D) |
-| Güvenlik | Bütünlük | QS-09 sahte sensör | (Y, O) |
-| Güvenlik | Bütünlük | QS-10 spoofing ve itibar zehirlemesi | (Y, O) |
-| Değiştirilebilirlik | Yeni sensör | QS-04 | (Y, D) |
-| Değiştirilebilirlik | Yeni kaynak | QS-05 | (O, D) |
-| İzlenebilirlik | Denetim | QS-08 | (Y, D) |
-| Gizlilik | Kişisel veri | QS-11 | (O, D) |
+| Performance | Latency | QS-01 detection→block < 10 s | (H, M) |
+| Performance | Throughput | QS-12 peak load | (M, M) |
+| Availability | Component failure | QS-02 no loss while the engine is down | (H, L) |
+| Availability | External dependency | QS-07 external API failure | (H, L) |
+| Availability | During change | QS-06 uninterrupted evolution | (M, H) |
+| Correctness | False positives | QS-03 whitelist and `auth_log` | (H, L) |
+| Security | Integrity | QS-09 fake sensor | (H, M) |
+| Security | Integrity | QS-10 spoofing and reputation poisoning | (H, M) |
+| Modifiability | New sensor | QS-04 | (H, L) |
+| Modifiability | New source | QS-05 | (M, L) |
+| Traceability | Audit | QS-08 | (H, L) |
+| Privacy | Personal data | QS-11 | (M, L) |
 
-### 27.3 Duyarlılık Noktaları
+### 27.3 Sensitivity Points
 
-Küçük değişikliği bir kalite özelliğini belirgin şekilde etkileyen parametreler:
+Parameters where a small change noticeably affects a quality attribute:
 
-| Nokta | Etkilediği özellik |
+| Point | Affected attribute |
 |---|---|
-| `auto_block_threshold` (80) | Performans, doğruluk |
-| Puan ağırlıkları | Doğruluk |
-| Pencere süresi (600 sn) | Doğruluk, bellek |
-| Önbellek TTL'leri | Kota, güncellik |
-| VirusTotal katmanlama aralığı (20–79) | Kota, doğruluk |
-| Heartbeat zaman aşımı (90 sn) | Erişilebilirlik algısı, yanlış alarm |
-| `prefetch_count` | Verim, gecikme |
+| `auto_block_threshold` (80) | Performance, correctness |
+| Scoring weights | Correctness |
+| Window length (600 s) | Correctness, memory |
+| Cache TTLs | Quota, freshness |
+| VirusTotal tiering band (20–79) | Quota, correctness |
+| Heartbeat timeout (90 s) | Perceived availability, false alerts |
+| `prefetch_count` | Throughput, latency |
 
-### 27.4 Takas Noktaları
+### 27.4 Trade-off Points
 
-Birden fazla kalite özelliğini zıt yönde etkileyen kararlar:
+Decisions that affect more than one quality attribute in opposite directions:
 
-| Karar | Kazanılan | Kaybedilen | ADR |
+| Decision | Gained | Lost | ADR |
 |---|---|---|---|
-| Eşik değeri | Yüksek eşik → doğruluk | Hız (daha çok karar onaya düşer) | ADR-004 |
-| Merkezi analiz | Tutarlı skor, basitlik | Tek hata noktası (iki örnekle azaltıldı) | ADR-001, 012 |
-| Önbellek TTL | Kota | Güncellik | ADR-006 |
-| VirusTotal katmanlama | Kota | İkinci görüş | ADR-006 |
-| Karantina | Güvenlik | Yeni sensörün devreye alınma hızı | ADR-009 |
-| Bölgeye göre aksiyon | Doğru müdahale türü | İç ağda otomasyon yok | ADR-010 |
-| Kuyruk taşma politikası | Sistem kararlılığı | Aşırı yükte olay kaybı riski (ajan tamponu dolarsa) | ADR-016 |
-| `source_confidence` | Yanlış pozitife karşı koruma | İkincil sensörün tek başına etkisizliği | ADR-017 |
+| Threshold value | Higher threshold → correctness | Speed (more decisions go to approval) | ADR-004 |
+| Central analysis | Consistent score, simplicity | Single point of failure (mitigated with two instances) | ADR-001, 012 |
+| Cache TTL | Quota | Freshness | ADR-006 |
+| VirusTotal tiering | Quota | Second opinion | ADR-006 |
+| Quarantine | Security | Onboarding speed of a new sensor | ADR-009 |
+| Zone-based action | Right type of response | No automation in the internal network | ADR-010 |
+| Queue overflow policy | System stability | Risk of event loss under overload (if the agent buffer fills up) | ADR-016 |
+| `source_confidence` | Protection against false positives | The secondary sensor is ineffective on its own | ADR-017 |
 
-### 27.5 Riskler, Risk Olmayanlar, Risk Temaları
+### 27.5 Risks, Non-risks, Risk Themes
 
-- **Riskler:** R-01 ele geçirilmiş tek sensörün yüksek itibarlı meşru IP'yi `PENDING` seviyesine taşıması (T-02); R-02 Docker'da gateway yönlendirmesinin karmaşıklığı; R-03 ücretsiz API kotasının gerçek hacimde yetersizliği; R-04 aracı ve veritabanının tek örnek olması.
-- **Risk olmayanlar:** Motor arızası (iki örnek + kalıcı kuyruk); dış API arızası (devre kesici); beyaz liste ihlali (çift kontrol).
-- **Risk teması:** Sistemin güvenilirliği, **tekil altyapı bileşenlerine** ve **dış servislerin kotasına** bağımlı. Her ikisi de prototip bilinçli kısıtıdır ve üretim için yol haritasında yer alır.
+- **Risks:** R-01 a single compromised sensor raising a legitimate IP with high reputation to `PENDING` (T-02); R-02 complexity of gateway routing in Docker; R-03 the free API quota being insufficient at real volume; R-04 the broker and database being single instances.
+- **Non-risks:** Engine failure (two instances + durable queue); external API failure (circuit breaker); whitelist violation (double check).
+- **Risk theme:** The system's reliability depends on **single infrastructure components** and **external service quotas**. Both are deliberate prototype constraints and are on the production roadmap.
 
 ---
 
-## 28. İzlenebilirlik Matrisi
+## 28. Traceability Matrix
 
-Her gereksinimin hangi bileşenle karşılandığı, hangi kararla gerekçelendirildiği, hangi desenle uygulandığı ve hangi testle doğrulandığı. Yeni bir gereksinim eklendiğinde bu tablo güncellenmeden PR birleştirilmez.
+Which component satisfies each requirement, which decision justifies it, which pattern implements it and which test verifies it. When a new requirement is added, no PR is merged without updating this table.
 
-| Gereksinim | Bileşen(ler) | ADR | Desen | Doğrulama |
+| Requirement | Component(s) | ADR | Pattern | Verification |
 |---|---|---|---|---|
-| FR-01 | honeypot'lar, sensor-agent parser'ları | 013 | Adapter (parser) | `tests/contract/test_parsers.py` |
+| FR-01 | honeypots, sensor-agent parsers | 013 | Adapter (parser) | `tests/contract/test_parsers.py` |
 | FR-02 | sensor-agent `buffer.py` | 002, 016 | Publish-Subscribe | `tests/integration/test_agent_buffer.py` |
 | FR-03 | sensor-agent `heartbeat.py`, engine `registry/` | 009 | — | `tests/integration/test_registry.py` |
 | FR-04 | engine `registry/`, normalizer | 009 | — | QS-09 |
@@ -1435,232 +1442,235 @@ Her gereksinimin hangi bileşenle karşılandığı, hangi kararla gerekçelendi
 | FR-10 | policy, action-agent | 004 | — | QS-03 |
 | FR-11 | action-agent, gateway | 005 | Command | `tests/integration/test_ttl.py` |
 | FR-12 | panel backend | 004 | Command | `tests/e2e/test_approval_flow.py` |
-| FR-13 | panel | 015 | Observer | NFR-13 kullanıcı testi |
+| FR-13 | panel | 015 | Observer | NFR-13 user test |
 | FR-14 | persistence `audit_log` | 014 | — | `tests/integration/test_audit_chain.py` |
 | FR-15 | engine `config/` | 011 | — | `tests/integration/test_policy_reload.py` |
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
-| FR-18 | attack-sim replay | 006 | — | Demo adım 7 |
+| FR-18 | attack-sim replay | 006 | — | Demo step 7 |
 | FR-19 | `authlog_parser.py` | 013, 017 | Adapter | QS-03 |
-| NFR-01 | tüm hat | 002, 003, 008 | — | QS-01 |
+| NFR-01 | whole pipeline | 002, 003, 008 | — | QS-01 |
 | NFR-02 | RabbitMQ, engine | 002, 012 | — | QS-02 |
 | NFR-04 | sensor-agent, registry | 009, 013 | Publish-Subscribe | QS-04 |
-| NFR-05 | adaptör factory | 006 | Adapter, Factory | QS-05 |
+| NFR-05 | adapter factory | 006 | Adapter, Factory | QS-05 |
 | NFR-06 | engine, registry, config | 011, 012, 013 | — | QS-06 |
 | NFR-07 | enrich | 006 | Circuit Breaker | QS-07 |
 | NFR-08 | persistence, logging | 014 | — | QS-08 |
-| NFR-09 | registry, RabbitMQ yetkileri | 009 | — | QS-09 |
-| NFR-10 | puanlama | 017 | Strategy | QS-10 |
+| NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09 |
+| NFR-10 | scoring | 017 | Strategy | QS-10 |
 | NFR-11 | sensor-agent `masking.py` | — | — | QS-11 |
 | NFR-12 | RabbitMQ, engine | 003, 012, 016 | — | QS-12 |
 
 ---
 
-## 29. Test Stratejisi
+## 29. Test Strategy
 
-| Seviye | Kapsam | Araçlar | Ne zaman çalışır | Hedef |
+| Level | Scope | Tools | When it runs | Target |
 |---|---|---|---|---|
-| Birim | Saf mantık: puanlama, politika, parser'lar, normalizer, devre kesici (sahte saatle), hız sınırlayıcı, maskeleme | pytest | Her commit / PR | Çekirdek modüllerde ≥ %70 kapsam |
-| Sözleşme | Şemalar: her parser çıktısı ve her yayınlanan mesaj `shared/json_schema/` ile doğrulanır; altın dosyalar (gerçek Cowrie log örnekleri → beklenen `RawEvent`) | pytest, jsonschema | Her PR | Tüm parser'lar ve mesaj türleri |
-| Entegrasyon | Motor + gerçek RabbitMQ/Redis/PostgreSQL; dış API'ler mock | pytest, testcontainers veya compose | `main`'e birleştirmede | Ana akışlar |
-| Uçtan uca | Tüm sistem + `attack-sim` senaryoları | docker compose, bash | Haftalık ve demo öncesi | Tüm kalite senaryoları (Bölüm 26) |
-| Güvenlik | Sahte sensör, spoofing, itibar zehirlemesi, yetkisiz panel erişimi, açık metin şifre araması | pytest | `main`'e birleştirmede | QS-09, QS-10, QS-11, T-01…T-12 |
-| Yük | `load_gen.py` | Python | Hafta 11 | QS-12 |
+| Unit | Pure logic: scoring, policy, parsers, normalizer, circuit breaker (with a fake clock), rate limiter, masking | pytest | Every commit / PR | ≥ 70% coverage in core modules |
+| Contract | Schemas: every parser output and every published message is validated against `shared/json_schema/`; golden files (real Cowrie log samples → expected `RawEvent`) | pytest, jsonschema | Every PR | All parsers and message types |
+| Integration | Engine + real RabbitMQ/Redis/PostgreSQL; external APIs mocked | pytest, testcontainers or compose | On merge to `main` | Main flows |
+| End-to-end | Whole system + `attack-sim` scenarios | docker compose, bash | Weekly and before the demo | All quality scenarios (Section 26) |
+| Security | Fake sensor, spoofing, reputation poisoning, unauthorized panel access, plaintext password search | pytest | On merge to `main` | QS-09, QS-10, QS-11, T-01…T-12 |
+| Load | `load_gen.py` | Python | Week 11 | QS-12 |
 
-Kurallar:
-- Testler **internete çıkmaz**; dış API'ler `respx` ile mock'lanır.
-- Zamana bağlı mantık (TTL, devre kesici, pencereler) enjekte edilebilir saat (`Clock` arayüzü) ile test edilir; `sleep` kullanılmaz.
-- Her hata düzeltmesi, hatayı yeniden üreten bir testle gelir.
-- Fixture'lar `tests/fixtures/` altında; gerçek API anahtarı içeren fixture yasaktır.
+Rules:
+- Tests **do not go to the internet**; external APIs are mocked with `respx`.
+- Time-dependent logic (TTL, circuit breaker, windows) is tested with an injectable clock (`Clock` interface); no `sleep`.
+- Every bug fix comes with a test that reproduces the bug.
+- Fixtures live under `tests/fixtures/`; fixtures containing real API keys are forbidden.
 
 ---
 
-## 30. Geliştirme Süreci
+## 30. Development Process
 
-### 30.1 Git Akışı
+### 30.1 Git Workflow
 
-- Ana dal `main` her zaman çalışır durumda.
-- Kısa ömürlü dallar: `feat/<alan>-<kısa-açıklama>`, `fix/...`, `docs/...`, `adr/ADR-0XX-...`.
-- Commit mesajları: Conventional Commits (`feat(engine): add virustotal adapter`).
-- Her PR en az bir başka üye tarafından incelenir. `shared/`, `policy/` ve `docs/adr/` değişiklikleri `CODEOWNERS` ile takım liderinin onayını gerektirir.
-- PR açıklaması ilgili gereksinim (`FR-xx`/`NFR-xx`) ve varsa ADR numarasını içerir.
+- The `main` branch is always in a working state.
+- Short-lived branches: `feat/<area>-<short-description>`, `fix/...`, `docs/...`, `adr/ADR-0XX-...`.
+- Commit messages: Conventional Commits (`feat(engine): add virustotal adapter`).
+- Every PR is reviewed by at least one other member. Changes to `shared/`, `policy/` and `docs/adr/` require the team lead's approval via `CODEOWNERS`.
+- The PR description contains the related requirement (`FR-xx`/`NFR-xx`) and the ADR number if any.
 
-### 30.2 Bitti Tanımı (Definition of Done)
+### 30.2 Definition of Done
 
-- [ ] Kod ilgili gereksinimi karşılıyor ve izlenebilirlik matrisi güncel
-- [ ] Birim ve gerekiyorsa sözleşme/entegrasyon testleri yazıldı ve geçiyor
-- [ ] `ruff`, `black --check`, `mypy` temiz
-- [ ] Yeni konfigürasyon varsa Bölüm 17 güncellendi
-- [ ] Yeni hata durumu varsa Bölüm 21 güncellendi
-- [ ] Mimari etkisi varsa ADR yazıldı / güncellendi
-- [ ] UML diyagramları etkilendiyse güncellendi
-- [ ] Sır taraması temiz
+- [ ] The code satisfies the related requirement and the traceability matrix is current
+- [ ] Unit and, where needed, contract/integration tests are written and passing
+- [ ] `ruff`, `black --check`, `mypy` are clean
+- [ ] Section 17 updated if there is new configuration
+- [ ] Section 21 updated if there is a new failure case
+- [ ] ADR written / updated if there is architectural impact
+- [ ] UML diagrams updated if affected
+- [ ] Secret scan is clean
 
-### 30.3 Makefile Hedefleri
+### 30.3 Makefile Targets
 
-| Komut | İş |
+| Command | Job |
 |---|---|
-| `make up` / `make down` | Tüm sistemi başlat / durdur |
-| `make logs SERVICE=engine-a` | Log takibi |
-| `make test` | Birim + sözleşme testleri |
-| `make test-all` | Entegrasyon + güvenlik dahil |
+| `make up` / `make down` | Start / stop the whole system |
+| `make logs SERVICE=engine-a` | Follow logs |
+| `make test` | Unit + contract tests |
+| `make test-all` | Including integration + security |
 | `make lint` | ruff, black, mypy |
-| `make sensor-add NAME= TYPE= ZONE=` | Sensör kimlik bilgisi üret |
-| `make sensor-revoke NAME=` | Kimlik bilgisini iptal et |
-| `make engine-rollout` | Motoru kademeli güncelle (Bölüm 18.3) |
-| `make policy-reload` | `config.reload` mesajı yayınla |
-| `make attack SCENARIO=bruteforce` | Saldırı senaryosu çalıştır |
-| `make quality` | Tüm kalite senaryolarını ölç, `docs/quality/`'ye yaz |
-| `make demo` | Demo ortamını sıfırla ve hazırla |
-| `make audit-verify` | Denetim kaydı hash zincirini doğrula |
+| `make sensor-add NAME= TYPE= ZONE=` | Issue sensor credentials |
+| `make sensor-revoke NAME=` | Revoke credentials |
+| `make engine-rollout` | Rolling update of the engine (Section 18.3) |
+| `make policy-reload` | Publish a `config.reload` message |
+| `make attack SCENARIO=bruteforce` | Run an attack scenario |
+| `make quality` | Measure all quality scenarios, write to `docs/quality/` |
+| `make demo` | Reset and prepare the demo environment |
+| `make audit-verify` | Verify the audit log hash chain |
 
 ### 30.4 CI (`.github/workflows/ci.yml`)
 
-Her PR: lint → tip kontrolü → birim → sözleşme → gitleaks. `main`'e birleştirmede ek olarak: entegrasyon ve güvenlik testleri.
+Every PR: lint → type check → unit → contract → gitleaks. On merge to `main`, additionally: integration and security tests.
 
 ---
 
-## 31. Demo Senaryosu (yaklaşık 12 dakika)
+## 31. Demo Scenario (about 12 minutes)
 
-| Süre | Adım | Gösterilen | Kanıtlanan |
+| Time | Step | What is shown | What is proven |
 |---|---|---|---|
-| 00:00 | Açılış | Tek cümlelik problem tanımı | — |
-| 01:00 | Mimari | C4 konteyner diyagramı, olay akışı | Bölüm 7 |
-| 02:00 | Sistem sağlığı | 4 sensör `ACTIVE`, iki motor örneği, kuyruklar boş | — |
-| 02:30 | Brute-force | Saldırgan SSH honeypot'a saldırır; skor yükselir, önce `PENDING_APPROVAL`, ikinci ve üçüncü sensöre dokununca `AUTO_BLOCK`; ekranda tespit→engel süresi | QS-01, FR-09 |
-| 04:30 | Gerekçe | Engeli açıp skor kırılımı, politika sürümü, olay zaman çizelgesi | QS-08 |
-| 05:30 | Analist onayı | Orta skorlu IP'nin panelden onaylanması | UC-03 |
-| 06:00 | Beyaz liste | Beyaz listedeki IP'den saldırı → kaydedilir, engellenmez | QS-03 |
-| 06:45 | Dış servis çökmesi | Mock API 500 döndürür; devre kesici `OPEN`, hat devam eder | QS-07 |
-| 07:30 | Replay modu | Gerçek AbuseIPDB sorgusu ile genel IP zenginleştirmesi | FR-18 |
-| 08:15 | Kesintisiz evrim | Saldırı sürerken yeni sensör türü ayağa kalkar → karantina → onay; `policy.yaml` güncellenir; `make engine-rollout`; olay sayacı kayıpsız | QS-06 |
-| 10:15 | İç ağ | İçerideki saldırgan iç honeypot'a dokunur → `ALERT`, engelleme yok ve nedeni | FR-16, ADR-010 |
-| 11:00 | TTL | Kısa TTL'li engelin otomatik kalkması | FR-11 |
-| 11:30 | Kapanış | Üç temel takas ve bilinen sınırlar | Bölüm 27 |
+| 00:00 | Opening | One-sentence problem statement | — |
+| 01:00 | Architecture | C4 container diagram, event flow | Section 7 |
+| 02:00 | System health | 4 sensors `ACTIVE`, two engine instances, queues empty | — |
+| 02:30 | Brute-force | The attacker attacks an SSH honeypot; the score rises, first `PENDING_APPROVAL`, then `AUTO_BLOCK` when it touches the second and third sensors; detection→block time on screen | QS-01, FR-09 |
+| 04:30 | Rationale | Open the block: score breakdown, policy version, event timeline | QS-08 |
+| 05:30 | Analyst approval | A medium-score IP is approved from the panel | UC-03 |
+| 06:00 | Whitelist | Attack from a whitelisted IP → recorded, not blocked | QS-03 |
+| 06:45 | External service failure | Mock API returns 500; circuit breaker `OPEN`, pipeline continues | QS-07 |
+| 07:30 | Replay mode | Public IP enrichment with a real AbuseIPDB lookup | FR-18 |
+| 08:15 | Uninterrupted evolution | While the attack continues a new sensor type starts → quarantine → approval; `policy.yaml` is updated; `make engine-rollout`; event counter shows no loss | QS-06 |
+| 10:15 | Internal network | An insider touches the internal honeypot → `ALERT`, no block, and why | FR-16, ADR-010 |
+| 11:00 | TTL | A short-TTL block is lifted automatically | FR-11 |
+| 11:30 | Closing | Three main trade-offs and known limits | Section 27 |
 
-**Hazırlık:** `make demo` ile temiz ortam; TTL demo için 60 sn'ye ayarlı bir politika sürümü; replay IP listesi önceden önbelleğe alınmamış olmalı.
-**B planı:** Tüm demo önceden ekran kaydı olarak hazırlanır; canlı ortam sorun çıkarırsa kayda geçilir.
+**Preparation:** A clean environment with `make demo`; a policy version with TTL set to 60 s for the TTL demo; the replay IP list must not be cached beforehand.
+**Plan B:** The whole demo is recorded on screen in advance; if the live environment causes trouble, switch to the recording.
 
 ---
 
-## 32. Alternatif Çözümlerle Karşılaştırma
+## 32. Comparison with Alternative Solutions
 
-Bu proje ticari veya açık kaynak ürünlerle rekabet etmeyi değil, mimari kararları gerekçelendirmeyi amaçlar. Yine de değerlendirilen alternatifler ve farklar:
+This project does not aim to compete with commercial or open-source products but to justify architectural decisions. Still, the evaluated alternatives and the differences:
 
-| Çözüm | Yaklaşım | Benzerlik | Bu projenin farkı |
+| Solution | Approach | Similarity | Difference of this project |
 |---|---|---|---|
-| Fail2ban | Tek sunucuda log kalıplarına göre yerel engelleme | Log tabanlı otomatik engelleme | Dağıtık sensörler, merkezi skor, dış itibar, kademeli ve açıklanabilir karar |
-| CrowdSec | Log analizi + topluluk tabanlı engel listesi + engelleyici bileşenler | Otomatik engelleme, istihbarat paylaşımı | Birincil sinyal honeypot (yanlış pozitif düşük), bölgeye duyarlı politika, analist onay kademesi |
-| T-Pot | Çoklu honeypot platformu ve görselleştirme | Honeypot tabanlı veri toplama | Otomatik karar ve engelleme hattı |
-| Ticari aldatma (deception) ürünleri (ör. Thinkst Canary) | İç ağa yerleştirilen tuzaklar, alarm odaklı | İç ağ honeypot'u ile tespit | Açık mimari, dış itibar zenginleştirmesi, sınırda otomatik engelleme |
-| SIEM + SOAR (ör. Wazuh, ticari SIEM'ler) | Genel amaçlı log toplama ve otomasyon senaryoları | Otomatik müdahale | Dar ve odaklı kapsam; yüksek güvenilirlikli tek sinyal türü; hafif kurulum |
+| Fail2ban | Local blocking on a single server based on log patterns | Log-based automatic blocking | Distributed sensors, central score, external reputation, tiered and explainable decisions |
+| CrowdSec | Log analysis + community-based blocklist + bouncer components | Automatic blocking, intelligence sharing | Primary signal is honeypots (low false positives), zone-aware policy, analyst approval tier |
+| T-Pot | Multi-honeypot platform and visualization | Honeypot-based data collection | Automatic decision and blocking pipeline |
+| Commercial deception products (e.g. Thinkst Canary) | Traps placed in the internal network, alert-focused | Detection with internal honeypots | Open architecture, external reputation enrichment, automatic blocking at the perimeter |
+| SIEM + SOAR (e.g. Wazuh, commercial SIEMs) | General-purpose log collection and automation playbooks | Automated response | Narrow and focused scope; a single high-fidelity signal type; lightweight setup |
 
-Bu tablo ADR-001 ve ADR-004'ün "değerlendirilen alternatifler" bölümlerine de kaynak olarak kullanılır.
+This table is also used as a source for the "considered alternatives" sections of ADR-001 and ADR-004.
 
 ---
 
-## 33. Ekip Rolleri (4 kişilik öneri)
+## 33. Team Roles (suggested for 4 people)
 
-| Rol | Kod sorumluluğu | Belge sorumluluğu | ADR'ler | Diyagramlar |
+| Role | Code responsibility | Document responsibility | ADRs | Diagrams |
 |---|---|---|---|---|
-| **1. Mimar / Takım lideri** | Motor iskeleti, puanlama, karar, `config/` canlı yükleme, `shared/` şemaları | Gereksinimler, ATAM, izlenebilirlik matrisi, paydaşlar | 001, 004, 008, 010, 011, 017 | Sınıf, aktivite, gösterge durum diyagramı, C4 |
-| **2. Altyapı ve sensörler** | Docker ağları, gateway/ipset, honeypot'lar, sensor-agent (parser, tampon, heartbeat), registry, kademeli güncelleme | Topoloji, evrim, kapasite | 002, 003, 009, 012, 013, 016 | Dağıtım, bileşen, sensör durum diyagramı |
-| **3. Zenginleştirme, veri ve güvenlik** | Adaptörler, önbellek, hız sınırlayıcı, devre kesici, PostgreSQL şeması, denetim zinciri, aksiyon ajanı, maskeleme | STRIDE, veri koruma, hata modları | 005, 006, 007, 014 | Sekans (zenginleştirme ve engelleme) |
-| **4. Panel, gözlemlenebilirlik, test ve demo** | Panel backend/frontend, WebSocket, metrikler, `attack-sim`, yük testi, kalite ölçümleri | Kullanım durumları, test stratejisi, demo senaryosu | 015 | Kullanım durumu, sekans (analist onayı) |
+| **1. Architect / Team lead** | Engine skeleton, scoring, decision, `config/` hot reload, `shared/` schemas | Requirements, ATAM, traceability matrix, stakeholders | 001, 004, 008, 010, 011, 017 | Class, activity, indicator state diagram, C4 |
+| **2. Infrastructure and sensors** | Docker networks, gateway/ipset, honeypots, sensor-agent (parser, buffer, heartbeat), registry, rolling update | Topology, evolution, capacity | 002, 003, 009, 012, 013, 016 | Deployment, component, sensor state diagram |
+| **3. Enrichment, data and security** | Adapters, cache, rate limiter, circuit breaker, PostgreSQL schema, audit chain, action agent, masking | STRIDE, data protection, failure modes | 005, 006, 007, 014 | Sequence (enrichment and blocking) |
+| **4. Panel, observability, testing and demo** | Panel backend/frontend, WebSocket, metrics, `attack-sim`, load test, quality measurements | Use cases, test strategy, demo scenario | 015 | Use case, sequence (analyst approval) |
 
-Kurallar: Her üye kendi alanının ADR ve UML'ini yazar; lider tutarlılığı denetler. Her üye en az bir başka üyenin alanında PR incelemesi yapar (bilgi yayılımı, "otobüs faktörü").
+Rules: Each member writes the ADRs and UML for their own area; the lead checks consistency. Each member reviews PRs in at least one other member's area (knowledge spreading, "bus factor").
 
-**3 kişilik ekipte:** 4. rolün panel kısmı 1. role, test/demo kısmı 3. role bölünür. **5 kişilik ekipte:** 5. üye güvenlik testleri, `auth_log` sensörü ve kalite ölçümlerini üstlenir.
-
----
-
-## 34. AI Ajanları İçin Kurallar
-
-Bu kurallar hem insan geliştiriciler hem AI kodlama ajanları için bağlayıcıdır.
-
-1. **Kapsam:** `tehdit-istihbarat-agi-proje-plani.md` içindeki "Kapsam Dışındakiler" listesinde olan hiçbir özelliği ekleme (antivirüs, malware analizi, genel trafik/anomali analizi, iç ağ izolasyonu). Emin değilsen ekleme, sor.
-2. **Şemalar kutsaldır:** `shared/threatnet_shared/schemas.py` dışında veri modeli tanımlama. Şema değişikliği = ADR + `schema_version` artışı.
-3. **Desenlere uy:** Yeni istihbarat kaynağı → yeni `ThreatIntelAdapter`. Yeni puanlama → yeni `ScoringStrategy`. Yeni güvenlik duvarı → yeni `FirewallAdapter`. Mevcut hat adımlarının içine özel durum (if-else) gömme.
-4. **Sırlar:** API anahtarlarını asla koda, teste, log'a veya commit'e yazma. Yalnızca ortam değişkenleri (`ABUSEIPDB_API_KEY`, `VT_API_KEY`).
-5. **Özel IP'ler dışarı gitmez:** `ip_class != "public"` olan hiçbir IP dış API'ye gönderilmez.
-6. **Hat asla bloklanmaz:** Dış çağrılar timeout'lu (3 sn), devre kesicili ve hız sınırlıdır. Bir sağlayıcının hatası olayın kaybına veya hattın durmasına yol açmaz.
-7. **İdempotans:** Her tüketici aynı mesajı iki kez alabileceğini varsayar.
-8. **İzlenebilirlik:** Her karar `breakdown` ile, her aksiyon `actor` ile kaydedilir. `audit_log`'a UPDATE/DELETE yazma.
-9. **Konfigürasyon:** Eşikler, ağırlıklar, TTL'ler `policy.yaml`'da. Kodda sihirli sayı yok.
-10. **Test:** Her yeni adaptör/strateji/filtre için birim testi. Dış API'ler testlerde mock'lanır; testler internete çıkmaz.
-11. **Kod stili:** Python 3.12, type hint zorunlu, `ruff` + `black`, async I/O (`aio-pika`, `redis.asyncio`, `httpx`).
-12. **Lab dışı yok:** Saldırı simülasyon script'leri yalnızca `attacker_net` içindeki hedeflere yöneltilir. Gerçek internetteki hiçbir sisteme tarama/saldırı kodu yazma.
-13. **Mimari karar gerekiyorsa:** Kodu yazmadan önce `docs/adr/` altına taslak ADR aç ve ekibe bildir.
-14. **Bölge ve sensör durumu kayıttan gelir:** `sensor_zone` ve `sensor_status` her zaman sensör kaydından (registry) okunur; olayın içindeki beyana asla güvenilmez.
-15. **Açık metin şifre yok:** Şifre alanı yalnızca `password_masked`, `password_hmac`, `password_length` olarak taşınır. Log'lara, testlere ve fixture'lara gerçek şifre yazılmaz.
-16. **Hata durumları Bölüm 21'e göre:** Tabloda olmayan bir hata durumu keşfedersen önce tabloya ekle, sonra kodla.
-17. **Loglar JSON ve korelasyonlu:** `shared` içindeki logger kullanılır; `event_id` / `decision_id` / `command_id` bağlamı her log satırında bulunur. `print` yasak.
-18. **Kod canlı yüklenmez:** Dinamik modül yükleme, `eval`/`exec` veya çalışma zamanında eklenti indirme yok. Davranış değişikliği = `policy.yaml`; kod değişikliği = kademeli güncelleme.
-19. **Şema değişikliği yalnızca eklemeli:** Alan silme, yeniden adlandırma veya anlam değiştirme yok (Bölüm 18.2).
-20. **İzlenebilirlik matrisi:** Yeni gereksinim veya test eklendiğinde Bölüm 28 güncellenir.
-21. **Bitti tanımı:** Bölüm 30.2'deki kontrol listesi tamamlanmadan iş bitmiş sayılmaz.
+**In a 3-person team:** the panel part of role 4 goes to role 1, the test/demo part to role 3. **In a 5-person team:** the 5th member takes security tests, the `auth_log` sensor and quality measurements.
 
 ---
 
-## 35. ADR Şablonu ve Listesi
+## 34. Rules for AI Agents
 
-`docs/adr/ADR-00X-kisa-baslik.md`
+These rules are binding for both human developers and AI coding agents.
+
+1. **Scope:** Do not add any feature that is on the "Out of Scope" list in `PROJECT_PLAN.md` (antivirus, malware analysis, general traffic/anomaly analysis, internal network isolation). If unsure, don't add it — ask.
+2. **Schemas are sacred:** Do not define data models outside `shared/threatnet_shared/schemas.py`. Schema change = ADR + `schema_version` increment.
+3. **Follow the patterns:** New intelligence source → new `ThreatIntelAdapter`. New scoring → new `ScoringStrategy`. New firewall → new `FirewallAdapter`. Do not bury special cases (if-else) inside existing pipeline steps.
+4. **Secrets:** Never write API keys into code, tests, logs or commits. Environment variables only (`ABUSEIPDB_API_KEY`, `VT_API_KEY`).
+5. **Private IPs never leave:** No IP with `ip_class != "public"` is sent to an external API.
+6. **The pipeline never blocks:** External calls have timeouts (3 s), circuit breakers and rate limits. A provider failure never causes event loss or stops the pipeline.
+7. **Idempotency:** Every consumer assumes it may receive the same message twice.
+8. **Traceability:** Every decision is recorded with its `breakdown`, every action with its `actor`. Never write UPDATE/DELETE on `audit_log`.
+9. **Configuration:** Thresholds, weights and TTLs live in `policy.yaml`. No magic numbers in code.
+10. **Testing:** Unit tests for every new adapter/strategy/filter. External APIs are mocked in tests; tests never go to the internet.
+11. **Code style:** Python 3.12, type hints mandatory, `ruff` + `black`, async I/O (`aio-pika`, `redis.asyncio`, `httpx`).
+12. **Nothing outside the lab:** Attack simulation scripts target only hosts inside `attacker_net`. Do not write scanning/attack code against any system on the real internet.
+13. **If an architecture decision is needed:** Open a draft ADR under `docs/adr/` and notify the team before writing the code.
+14. **Zone and sensor status come from the registry:** `sensor_zone` and `sensor_status` are always read from the sensor registry; the claim inside an event is never trusted.
+15. **No plaintext passwords:** The password field is carried only as `password_masked`, `password_hmac`, `password_length`. Real passwords are never written to logs, tests or fixtures.
+16. **Failures follow Section 21:** If you discover a failure case not in the table, add it to the table first, then code it.
+17. **Logs are JSON and correlated:** Use the logger in `shared`; the `event_id` / `decision_id` / `command_id` context is on every log line. `print` is forbidden.
+18. **Code is not hot-loaded:** No dynamic module loading, `eval`/`exec` or downloading plugins at runtime. Behavior change = `policy.yaml`; code change = rolling update.
+19. **Schema changes are additive only:** No removing, renaming or changing the meaning of fields (Section 18.2).
+20. **Traceability matrix:** Section 28 is updated when a new requirement or test is added.
+21. **Definition of done:** Work is not done until the checklist in Section 30.2 is complete.
+
+---
+
+## 35. ADR Template and List
+
+`docs/adr/ADR-00X-short-title.md`
 
 ```markdown
-# ADR-00X: <Karar başlığı>
+# ADR-00X: <Decision title>
 
-- **Durum:** Önerildi | Kabul edildi | Yerini aldı: ADR-00Y
-- **Tarih:** YYYY-AA-GG
-- **Karar sahibi:** <isim>
+- **Status:** Proposed | Accepted | Superseded by ADR-00Y
+- **Date:** YYYY-MM-DD
+- **Decision owner:** <name>
 
-## Bağlam
-Hangi problem, hangi kalite özelliği baskısı, hangi kısıt?
+## Context
+What problem, which quality-attribute pressure, which constraint?
 
-## Değerlendirilen Alternatifler
-1. <Alternatif A> — artıları / eksileri
-2. <Alternatif B> — artıları / eksileri
+## Considered Alternatives
+1. <Alternative A> — pros / cons
+2. <Alternative B> — pros / cons
 
-## Karar
-Ne seçildi ve tek cümlelik gerekçe.
+## Decision
+What was chosen and a one-sentence rationale.
 
-## Sonuçlar
-- Olumlu: ...
-- Olumsuz / kabul edilen takas: ...
-- Etkilenen kalite özellikleri: ...
-- Kararın yeniden değerlendirileceği koşul: ...
+## Consequences
+- Positive: ...
+- Negative / accepted trade-off: ...
+- Affected quality attributes: ...
+- Condition for revisiting the decision: ...
 ```
-### 35.1 ADR Listesi
+### 35.1 ADR List
 
-| No | Karar | Değerlendirilen alternatifler | Sahibi |
+| No | Decision | Considered alternatives | Owner |
 |---|---|---|---|
-| ADR-001 | Dağıtık sensör + merkezi analiz topolojisi | Tamamen P2P ağ, her düğümde yerel analiz | Rol 1 |
-| ADR-002 | Olay güdümlü asenkron iletişim | Senkron REST çağrıları | Rol 2 |
-| ADR-003 | Mesaj aracısı olarak RabbitMQ | Kafka, MQTT | Rol 2 |
-| ADR-004 | Üç kademeli karar politikası (otomatik / onaylı / izleme) | Tamamen otomatik, tamamen manuel | Rol 1 |
-| ADR-005 | Süreli (TTL) ve artan engelleme, `ipset` timeout ile | Kalıcı engelleme, uygulama tarafında zamanlayıcı | Rol 3 |
-| ADR-006 | Katmanlı zenginleştirme, önbellek, hız sınırlayıcı, devre kesici | Her olayda tüm kaynakları doğrudan sorgulama | Rol 3 |
-| ADR-007 | STIX 2.1 uyumlu gösterge dışa aktarımı, iç olay şeması özel | Her yerde tam STIX, tamamen özel format | Rol 3 |
-| ADR-008 | Modüler monolit analiz motoru | Her hat adımı için ayrı mikroservis | Rol 1 |
-| ADR-009 | Sensörlerin kendini kaydetmesi ve karantinada başlaması | Otomatik güven, tamamen manuel ve statik kayıt | Rol 2 |
-| ADR-010 | Aksiyonun sensör bölgesine göre belirlenmesi (`internal` → `ALERT`) | Tek politika, iç ağ tespitinde de sınır engeli | Rol 1 |
-| ADR-011 | Politika canlı yüklenir, kod kademeli güncellenir | Dinamik eklenti yükleme, her değişiklikte yeniden başlatma | Rol 1 |
-| ADR-012 | Durumsuz motor, iki örnek, rakip tüketiciler | Tek örnek, bellekte durum | Rol 2 |
-| ADR-013 | Normalizasyonun sınırda (sensör ajanında) yapılması | Merkezde normalizasyon | Rol 2 |
-| ADR-014 | Denetim kaydı: yalnızca INSERT yetkisi + hash zinciri | Sıradan tablo, harici WORM depolama | Rol 3 |
-| ADR-015 | Panel frontend teknolojisi | React, HTMX | Rol 4 |
-| ADR-016 | Kuyruk uzunluk sınırı + `reject-publish` + ajan tamponu | Sınırsız kuyruk, `drop-head` | Rol 2 |
-| ADR-017 | Kaynağa göre güven katsayısı (`source_confidence`) | Tüm sensörlere eşit ağırlık, ikincil sensörü ayrı hatta işleme | Rol 1 |
+| ADR-001 | Distributed sensors + central analysis topology | Fully P2P network, local analysis on every node | Role 1 |
+| ADR-002 | Event-driven asynchronous communication | Synchronous REST calls | Role 2 |
+| ADR-003 | RabbitMQ as message broker | Kafka, MQTT | Role 2 |
+| ADR-004 | Three-tier decision policy (automatic / approved / monitor) | Fully automatic, fully manual | Role 1 |
+| ADR-005 | Time-limited (TTL) and increasing blocking via `ipset` timeout | Permanent blocking, application-side timer | Role 3 |
+| ADR-006 | Tiered enrichment, cache, rate limiter, circuit breaker | Querying all sources directly on every event | Role 3 |
+| ADR-007 | STIX 2.1-compatible indicator export, custom internal event schema | Full STIX everywhere, fully custom format | Role 3 |
+| ADR-008 | Modular monolith analysis engine | A separate microservice per pipeline step | Role 1 |
+| ADR-009 | Sensors self-register and start in quarantine | Automatic trust, fully manual static registration | Role 2 |
+| ADR-010 | Action determined by sensor zone (`internal` → `ALERT`) | Single policy, perimeter block for internal detections too | Role 1 |
+| ADR-011 | Policy hot-reloaded, code rolled out | Dynamic plugin loading, restart on every change | Role 1 |
+| ADR-012 | Stateless engine, two instances, competing consumers | Single instance, in-memory state | Role 2 |
+| ADR-013 | Normalization at the edge (in the sensor agent) | Central normalization | Role 2 |
+| ADR-014 | Audit log: INSERT-only permission + hash chain | Ordinary table, external WORM storage | Role 3 |
+| ADR-015 | Panel frontend technology | React, HTMX | Role 4 |
+| ADR-016 | Queue length limit + `reject-publish` + agent buffer | Unbounded queue, `drop-head` | Role 2 |
+| ADR-017 | Source-based confidence factor (`source_confidence`) | Equal weight for all sensors, processing the secondary sensor in a separate pipeline | Role 1 |
 
 ---
 
-## 36. Açık Kararlar (ekip olarak netleştirilecek)
+## 36. Open Decisions (to be settled as a team)
 
-- [ ] Frontend: React mı, HTMX mi? (ADR-015)
-- [ ] Gateway yönlendirmesi mi, `DOCKER-USER` zinciri mi? (ilk hafta denenip karara bağlanacak)
-- [ ] Eşik değerleri (80/50) laboratuvar testleri sonrası ayarlanacak mı? Ayarlanırsa ADR-004 güncellenir.
-- [ ] Replay demo modu için kullanılacak kamuya açık kötü IP listesinin kaynağı.
-- [ ] Onay zaman aşımı süresi (şu an 4 saat) ve zaman aşımında `MONITORING` yerine otomatik engele yükseltme yapılıp yapılmayacağı.
-- [ ] Kuyruk uzunluk sınırı ve ajan tampon boyutu (ADR-016) yük testine göre kesinleştirilecek.
-- [ ] Saklama süreleri (Bölüm 20.3) ders kapsamında yeterli mi, yoksa sadeleştirilecek mi?
-- [ ] Prometheus zorunlu mu, yoksa yalnızca panelin sağlık ekranı mı yeterli?
-- [ ] İç ağ honeypot'u için Cowrie mi, farklı bir servis (ör. sahte SMB) mi?
+- [ ] Frontend: React or HTMX? (ADR-015)
+- [ ] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week)
+- [ ] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated.
+- [ ] Source of the public malicious IP list for replay demo mode.
+- [ ] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout.
+- [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
+- [ ] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified?
+- [ ] Is Prometheus mandatory, or is the panel's health screen enough?
+- [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)?
+- [ ] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly?
+- [ ] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)?
+- [ ] Will ADR-018 (`ScoreBreakdown` fields) be accepted?

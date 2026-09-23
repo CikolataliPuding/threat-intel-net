@@ -1,8 +1,8 @@
-# Backlog — kapsam dışı / ertelenen fikirler
+# Backlog — out-of-scope / deferred ideas
 
-Kapsamı korumak için: gelen her "şunu da ekleyelim" fikri reddedilmez, buraya yazılır.
-Çekirdek akış bittikten sonra (hafta 10) tekrar değerlendirilir.
+To protect the scope, no "let's also add..." idea is rejected; it is written down here instead.
+Re-evaluated after the core flow is finished (week 10).
 
-| Fikir | Kim önerdi | Tarih | Not |
+| Idea | Proposed by | Date | Note |
 |---|---|---|---|
 | | | | |
