@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "threatnet"
 version = "0.1.0"
@@ -19,12 +23,17 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "respx>=0.21", "jsonschema>=4", "ruff>=0.5", "black>=24", "mypy>=1.10"]
 
+# The root package only carries dependencies and tool settings; code lives in shared/ and engine/.
+[tool.setuptools]
+packages = []
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
 
 [tool.black]
 line-length = 100
+target-version = ["py312"]
 
 [tool.mypy]
 python_version = "3.12"

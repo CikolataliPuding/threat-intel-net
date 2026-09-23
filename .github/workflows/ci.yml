@@ -1,17 +1,38 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
+# PROJECT_SPEC Section 30.4
+# Every PR: lint -> type check -> unit -> contract -> gitleaks
+# On merge to main, additionally: integration and security tests
 jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # gitleaks scans the full history
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -e ".[dev]" -e ./shared
+      - run: pip install -e ".[dev]" -e ./shared -e ./engine
       - run: ruff check .
       - run: black --check .
       - run: mypy shared engine
       - run: pytest tests/unit tests/contract
-      - name: sır taraması
+      - name: secret scan
         uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  integration-security:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]" -e ./shared -e ./engine
+      # Exit code 5 = no tests collected yet; not a failure during the skeleton phase.
+      - run: pytest tests/integration tests/security || [ $? -eq 5 ]

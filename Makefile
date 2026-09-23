@@ -1,7 +1,7 @@
 .PHONY: install up down logs test test-all lint sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify
 
 install:
-	pip install -e ".[dev]" -e ./shared
+	pip install -e ".[dev]" -e ./shared -e ./engine
 
 up:
 	docker compose up -d --build
@@ -27,9 +27,11 @@ sensor-add:            ## make sensor-add NAME=ssh-04 TYPE=honeypot_ssh ZONE=dmz
 sensor-revoke:
 	python tools/sensor_admin.py revoke --name $(NAME)
 
-engine-rollout:
-	docker compose up -d --no-deps --build engine-a && sleep 10 && \
+engine-rollout:         ## Section 18.3: update one at a time, wait for health check at each step
+	docker compose up -d --no-deps --build engine-a
+	bash tools/wait_healthy.sh engine-a
 	docker compose up -d --no-deps --build engine-b
+	bash tools/wait_healthy.sh engine-b
 
 policy-reload:
 	python tools/policy_reload.py
