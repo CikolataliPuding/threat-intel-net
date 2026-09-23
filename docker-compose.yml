@@ -1,0 +1,36 @@
+# İskelet — servisler tamamlandıkça doldurulacak (PROJECT_SPEC Bölüm 7.2, 9)
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    networks: [mgmt_net]
+    ports: ["15672:15672"]
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "ping"], interval: 10s, retries: 10 }
+
+  redis:
+    image: redis:7-alpine
+    networks: [mgmt_net]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: threatnet
+      POSTGRES_PASSWORD: changeme
+      POSTGRES_DB: threatnet
+    networks: [mgmt_net]
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  # engine-a ve engine-b: kademeli güncelleme için AYRI servisler (Bölüm 18.3)
+  # engine-a: { build: ./engine, env_file: .env, networks: [mgmt_net], depends_on: [rabbitmq, redis, postgres] }
+  # engine-b: aynı tanım, ENGINE_INSTANCE_ID=engine-b
+
+  # TODO(spec: Bölüm 9): gateway, honeypot'lar, sensor-agent'lar, action-agent, panel
+  # TODO(spec: Bölüm 9): dmz_net, attacker_net, internal_net ağları ve yönlendirme
+
+networks:
+  mgmt_net:
+  # dmz_net:
+  # attacker_net:
+  # internal_net:
+
+volumes:
+  pgdata:

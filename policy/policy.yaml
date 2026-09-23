@@ -1,0 +1,50 @@
+# Davranış konfigürasyonu — canlı yeniden yüklenir (PROJECT_SPEC Bölüm 17.2)
+version: 1
+
+windows:
+  behavior_seconds: 600
+  spread_seconds: 600
+
+scoring:
+  strategy: weighted_v1
+  weights: { behavior: 0.40, reputation: 0.35, spread: 0.25 }
+  repeat_offender_bonus: 10
+  event_scores:
+    connection: 10
+    http_probe: 10
+    login_failed: { base: 20, per_event: 2, max: 50 }
+    http_exploit_attempt: 60
+    login_success: 70
+    command: 80
+    file_download: 100
+  unknown_event_score: 15
+  spread_scores: { "1": 0, "2": 60, "3+": 100 }
+  source_confidence:
+    honeypot_ssh: 1.0
+    honeypot_http: 1.0
+    auth_log: 0.5
+    default: 0.5
+
+decision:
+  auto_block_threshold: 80
+  approval_threshold: 50
+  approval_timeout_minutes: 240
+  zone_rules:
+    dmz: score_based
+    internal: alert
+
+ttl:
+  initial_seconds: 3600
+  multiplier: 2
+  max_seconds: 86400
+
+enrichment:
+  skip_external_for_event_types_only: [connection, http_probe]
+  virustotal_when_abuseipdb_between: [20, 79]
+  cache_ttl_seconds: { abuseipdb: 21600, virustotal: 43200, negative: 3600 }
+  timeout_seconds: 3
+  circuit_breaker: { failure_threshold: 5, open_seconds: 60 }
+
+whitelist_static:
+  - 172.20.0.0/16
+  - 172.21.0.1/32

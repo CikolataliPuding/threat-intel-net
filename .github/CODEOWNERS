@@ -1,0 +1,4 @@
+# Ortak sözleşmeler ve mimari kararlar takım liderinin onayını gerektirir
+/shared/        @takim-lideri
+/policy/        @takim-lideri
+/docs/adr/      @takim-lideri
