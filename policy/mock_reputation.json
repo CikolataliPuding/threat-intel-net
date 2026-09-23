@@ -1,5 +1,5 @@
 {
-  "_comment": "Lab ortamındaki özel IP'ler için sahte itibar verisi (PROJECT_SPEC 13.2)",
+  "_comment": "Mock reputation data for private lab IPs (PROJECT_SPEC Section 13.2)",
   "172.30.0.15": { "abuse_confidence": 92, "total_reports": 311, "country": "XX" },
   "172.30.0.16": { "abuse_confidence": 45, "total_reports": 12, "country": "XX" },
   "172.30.0.17": { "abuse_confidence": 0, "total_reports": 0, "country": "XX" }

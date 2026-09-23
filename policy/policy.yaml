@@ -1,4 +1,4 @@
-# Davranış konfigürasyonu — canlı yeniden yüklenir (PROJECT_SPEC Bölüm 17.2)
+# Behavior configuration — hot-reloaded (PROJECT_SPEC Section 17.2)
 version: 1
 
 windows:
