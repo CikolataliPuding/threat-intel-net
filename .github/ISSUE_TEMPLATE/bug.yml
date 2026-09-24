@@ -1,0 +1,25 @@
+name: Bug
+description: Something does not behave as the spec says
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what the spec expects
+      description: Link the spec section (and the Section 21 failure mode, if one applies).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Commands, attack-sim scenario, relevant JSON log lines (no secrets, no real passwords).
+    validations:
+      required: true
+  - type: checkboxes
+    id: test
+    attributes:
+      label: Fix rule (Section 29)
+      options:
+        - label: The fix PR will include a test that reproduces this bug
+          required: true

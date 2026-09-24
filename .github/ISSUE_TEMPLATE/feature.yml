@@ -1,0 +1,45 @@
+name: Feature / task
+description: Implementation, test or documentation work tied to the spec
+labels: ["type:feature"]
+body:
+  - type: input
+    id: spec
+    attributes:
+      label: Spec reference
+      description: Section and requirement numbers (e.g. "§13.2; FR-06, NFR-05")
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Owning role (Section 33)
+      options:
+        - Role 1 · Architect/Lead
+        - Role 2 · Infra & Sensors
+        - Role 3 · Enrichment/Data/Security
+        - Role 4 · Panel/Test/Demo
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What is done in this card and what is explicitly not.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before starting
+      options:
+        - label: This is in scope (not in the out-of-scope list of the project plan)
+          required: true
+        - label: If it changes shared/schemas.py, policy.yaml or the architecture, an ADR card exists
