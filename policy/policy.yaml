@@ -1,5 +1,5 @@
 # Behavior configuration — hot-reloaded (PROJECT_SPEC Section 17.2)
-version: 2
+version: 3
 
 windows:
   behavior_seconds: 600
@@ -37,6 +37,13 @@ ttl:
   initial_seconds: 3600
   multiplier: 2
   max_seconds: 86400
+
+retention:                      # Section 20.3; cleanup job runs daily on one engine instance
+  events_days: 30
+  enrichments_days: 30
+  decisions_days: 365           # approvals are deleted with their decision
+  actions_days: 365
+  indicator_mask_days: 90       # inactive indicators: last IPv4 octet / IPv6 /64 masked
 
 enrichment:
   skip_external_for_event_types_only: [connection, http_probe]
