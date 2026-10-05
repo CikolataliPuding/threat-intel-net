@@ -1,4 +1,4 @@
-.PHONY: install up down logs test test-all lint sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify
+.PHONY: install up down logs test test-all lint schemas sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify
 
 install:
 	pip install -e ".[dev]" -e ./shared -e ./engine
@@ -20,6 +20,9 @@ test-all:
 
 lint:
 	ruff check . && black --check . && mypy shared engine
+
+schemas:               ## Regenerate shared/threatnet_shared/json_schema/ after a schemas.py change
+	python tools/gen_json_schema.py
 
 sensor-add:            ## make sensor-add NAME=ssh-04 TYPE=honeypot_ssh ZONE=dmz
 	python tools/sensor_admin.py add --name $(NAME) --type $(TYPE) --zone $(ZONE)

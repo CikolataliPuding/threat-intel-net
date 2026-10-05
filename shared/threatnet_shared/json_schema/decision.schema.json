@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Outcome": {
+      "enum": [
+        "AUTO_BLOCK",
+        "PENDING_APPROVAL",
+        "ALERT",
+        "MONITOR"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "ScoreBreakdown": {
+      "additionalProperties": true,
+      "properties": {
+        "behavior": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Behavior",
+          "type": "integer"
+        },
+        "reputation": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reputation"
+        },
+        "spread": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Spread",
+          "type": "integer"
+        },
+        "weights_used": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Weights Used",
+          "type": "object"
+        },
+        "source_confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Source Confidence",
+          "type": "number"
+        },
+        "repeat_offender_bonus": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Repeat Offender Bonus",
+          "type": "integer"
+        },
+        "total": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "behavior",
+        "reputation",
+        "spread",
+        "weights_used",
+        "source_confidence",
+        "total"
+      ],
+      "title": "ScoreBreakdown",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "decision_id": {
+      "format": "uuid",
+      "title": "Decision Id",
+      "type": "string"
+    },
+    "ip": {
+      "title": "Ip",
+      "type": "string"
+    },
+    "score": {
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Score",
+      "type": "integer"
+    },
+    "breakdown": {
+      "$ref": "#/$defs/ScoreBreakdown"
+    },
+    "outcome": {
+      "$ref": "#/$defs/Outcome"
+    },
+    "ttl_seconds": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ttl Seconds"
+    },
+    "strategy": {
+      "title": "Strategy",
+      "type": "string"
+    },
+    "policy_version": {
+      "minimum": 1,
+      "title": "Policy Version",
+      "type": "integer"
+    },
+    "triggering_event_id": {
+      "format": "uuid",
+      "title": "Triggering Event Id",
+      "type": "string"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ip",
+    "score",
+    "breakdown",
+    "outcome",
+    "strategy",
+    "policy_version",
+    "triggering_event_id",
+    "reason",
+    "created_at"
+  ],
+  "title": "Decision",
+  "type": "object"
+}

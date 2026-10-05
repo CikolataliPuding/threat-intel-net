@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "sensor_id": "ssh-04",
+  "sensor_type": "honeypot_ssh",
+  "declared_zone": "dmz",
+  "agent_version": "1.3.0",
+  "supported_schema_versions": ["1.0"],
+  "buffer_bytes": 0,
+  "events_since_last": 42,
+  "timestamp": "2026-10-05T03:13:00Z"
+}

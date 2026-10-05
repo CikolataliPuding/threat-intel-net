@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "event_id": "b1c7e3a0-6f0e-4c1e-9a7b-2f2c1d9e8a11",
+  "sensor_id": "ssh-01",
+  "sensor_type": "honeypot_ssh",
+  "timestamp": "2026-10-05T03:12:44.512Z",
+  "src_ip": "172.30.0.15",
+  "src_port": 51234,
+  "dst_port": 22,
+  "event_type": "login_failed",
+  "details": {
+    "username": "root",
+    "password_masked": "1****6",
+    "password_hmac": "9f2c4be1a0d7c3e85b6a1f0e2d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c",
+    "password_length": 6
+  },
+  "ip_class": "private",
+  "received_at": "2026-10-05T03:12:44.730Z",
+  "sensor_zone": "dmz",
+  "sensor_status": "ACTIVE",
+  "is_whitelisted": false,
+  "source_confidence": 1.0
+}

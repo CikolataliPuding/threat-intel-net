@@ -13,6 +13,7 @@
 | 2.2 | 2026-09-23 | English translation (section numbers unchanged); document files renamed to `PROJECT_PLAN.md` and `TEAM_LEAD_GUIDE.md` |
 | 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
 | 2.4 | 2026-10-05 | Section 33 five-person team: Role 5 (honeypots, their parsers, `auth_log`, security tests); ADR-013 owner Role 5 |
+| 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
 
 ### How to read this document
 
@@ -380,6 +381,7 @@ threat-intel-net/
 │   ├── sensor_admin.py        # Issue/revoke sensor credentials
 │   ├── policy_reload.py       # Publish a config.reload message (Section 17.3)
 │   ├── verify_audit_chain.py  # Verify the audit log hash chain (ADR-014)
+│   ├── gen_json_schema.py     # Generate shared/json_schema/ from schemas.py (`make schemas`)
 │   └── wait_healthy.sh        # Wait for health check during rolling updates (Section 18.3)
 ├── attack-sim/                # Scenario scripts, load generator, latency test
 ├── ops/
@@ -1437,13 +1439,13 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-02 | sensor-agent `buffer.py` | 002, 016 | Publish-Subscribe | `tests/integration/test_agent_buffer.py` |
 | FR-03 | sensor-agent `heartbeat.py`, engine `registry/` | 009 | — | `tests/integration/test_registry.py` |
 | FR-04 | engine `registry/`, normalizer | 009 | — | QS-09 |
-| FR-05 | engine `normalize/` | 013 | Pipes and Filters | `tests/unit/test_normalizer.py` |
+| FR-05 | engine `normalize/`, `shared/` schemas | 013 | Pipes and Filters | `tests/unit/test_normalizer.py`, `tests/contract/test_schemas.py` |
 | FR-06 | engine `enrich/adapters/` | 006 | Adapter, Factory | `tests/unit/test_private_ip_never_external.py` |
 | FR-07 | `cache.py`, `rate_limiter.py`, `circuit_breaker.py` | 006 | Cache-Aside, Circuit Breaker | `tests/unit/test_circuit_breaker.py`, QS-07 |
 | FR-08 | engine `score/` | 004, 017 | Strategy | `tests/unit/test_weighted_scoring.py` |
 | FR-09 | engine `decide/policy.py` | 004, 010 | — | `tests/unit/test_policy.py` |
 | FR-10 | policy, action-agent | 004 | — | QS-03 |
-| FR-11 | action-agent, gateway | 005 | Command | `tests/integration/test_ttl.py` |
+| FR-11 | action-agent, gateway, `BlockCommand` schema | 005 | Command | `tests/integration/test_ttl.py`, `tests/contract/test_schemas.py` (BLOCK requires a TTL) |
 | FR-12 | panel backend | 004 | Command | `tests/e2e/test_approval_flow.py` |
 | FR-13 | panel | 015 | Observer | NFR-13 user test |
 | FR-14 | persistence `audit_log` | 014 | — | `tests/integration/test_audit_chain.py` |
@@ -1523,6 +1525,7 @@ Rules:
 | `make quality` | Measure all quality scenarios, write to `docs/quality/` |
 | `make demo` | Reset and prepare the demo environment |
 | `make audit-verify` | Verify the audit log hash chain |
+| `make schemas` | Regenerate the JSON Schema files after a `schemas.py` change |
 
 ### 30.4 CI (`.github/workflows/ci.yml`)
 

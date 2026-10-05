@@ -7,10 +7,10 @@ RULE: A schema change requires an ADR and must be additive only
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .enums import (
     SCHEMA_VERSION,
@@ -18,8 +18,12 @@ from .enums import (
     Completeness,
     IPClass,
     Outcome,
+    ProviderStatus,
     SensorStatus,
 )
+
+# Every score and score component is 0-100 (Section 13.3).
+Score = Annotated[int, Field(ge=0, le=100)]
 
 
 class Base(BaseModel):
@@ -46,53 +50,87 @@ class NormalizedEvent(RawEvent):
     sensor_zone: str  # comes from the sensor REGISTRY, never from the event
     sensor_status: SensorStatus
     is_whitelisted: bool = False
-    source_confidence: float = 1.0
+    source_confidence: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
 class ProviderResult(Base):
-    provider: str
-    status: str
-    data: dict[str, Any] = Field(default_factory=dict)
+    """One provider's answer (Section 10.3); the provider name is the key in `providers`.
+
+    Provider-specific fields (`abuse_confidence`, `total_reports`, `country`, `usage_type`,
+    `asn`, `last_analysis_stats`, ...) are flat extra fields, not nested.
+    """
+
+    status: ProviderStatus
+    cached: bool = False
+    reason: str | None = None  # why it was skipped / failed, e.g. "tiered_policy"
+
+
+class InternalHistory(Base):
+    """Internal sources (PostgreSQL + Redis windows), Section 10.3 `internal`."""
+
+    first_seen: datetime | None = None
+    events_10m: int = Field(default=0, ge=0)
+    distinct_sensors_10m: int = Field(default=0, ge=0)
+    previous_blocks: int = Field(default=0, ge=0)
 
 
 class EnrichmentResult(Base):
     ip: str
     providers: dict[str, ProviderResult] = Field(default_factory=dict)
-    internal: dict[str, Any] = Field(default_factory=dict)
+    internal: InternalHistory = Field(default_factory=InternalHistory)
     completeness: Completeness = Completeness.NONE
 
 
 class ScoreBreakdown(Base):
-    behavior: int
-    reputation: int | None
-    spread: int
+    behavior: Score
+    reputation: Score | None  # None when completeness == "none"
+    spread: Score
     weights_used: dict[str, float]
-    source_confidence: float
-    repeat_offender_bonus: int = 0
-    total: int
+    source_confidence: float = Field(ge=0.0, le=1.0)
+    # repeat_offender_bonus and total: ADR-018 (Proposed)
+    repeat_offender_bonus: int = Field(default=0, ge=0)
+    total: Score
 
 
 class Decision(Base):
     decision_id: UUID = Field(default_factory=uuid4)
     ip: str
-    score: int
+    score: Score
     breakdown: ScoreBreakdown
     outcome: Outcome
-    ttl_seconds: int | None = None
+    ttl_seconds: int | None = Field(default=None, ge=1)
     strategy: str
-    policy_version: int
+    policy_version: int = Field(ge=1)
     triggering_event_id: UUID
     reason: str
-    created_at: datetime
+    created_at: datetime  # = decided_at for latency measurement (Section 22.3)
 
 
 class BlockCommand(Base):
+    # Same rule as _block_is_time_limited, so the generated JSON Schema carries it too.
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"action": {"const": "BLOCK"}}},
+            "then": {
+                "required": ["ttl_seconds"],
+                "properties": {"ttl_seconds": {"type": "integer"}},
+            },
+        }
+    )
+
     command_id: UUID = Field(default_factory=uuid4)
     action: ActionType
     ip: str
-    ttl_seconds: int | None = None
+    ttl_seconds: int | None = Field(default=None, ge=1)
     decision_id: UUID | None = None
-    actor: str = "system"  # "system" | "analyst:<username>"
+    actor: str = Field(default="system", pattern=r"^(system|analyst:[^\s:]+)$")
+
+    @model_validator(mode="after")
+    def _block_is_time_limited(self) -> BlockCommand:
+        # FR-11 / ADR-005: a block without a TTL would be permanent (`ipset ... timeout 0`).
+        if self.action == ActionType.BLOCK and self.ttl_seconds is None:
+            raise ValueError("BLOCK requires ttl_seconds")
+        return self
 
 
 class Heartbeat(Base):
