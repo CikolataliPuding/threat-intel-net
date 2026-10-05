@@ -11,6 +11,7 @@
 | 2.0 | 2026-09-22 | Stakeholders, numbered requirements, use cases, C4, sensor zones and lifecycle, hot configuration and uninterrupted evolution, STRIDE threat model, data protection, failure modes, observability, capacity, ATAM, traceability matrix, test strategy, development process, demo scenario, alternative products |
 | 2.1 | 2026-09-23 | Section 20.2 short-password rule and empty HMAC key; Section 8 `tools/` contents; Section 36 new open decisions |
 | 2.2 | 2026-09-23 | English translation (section numbers unchanged); document files renamed to `PROJECT_PLAN.md` and `TEAM_LEAD_GUIDE.md` |
+| 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
 
 ### How to read this document
 
@@ -415,8 +416,8 @@ ipset create threatnet_block hash:ip timeout 0
 iptables -I FORWARD -m set --match-set threatnet_block src -j DROP
 # Block (TTL = 3600 s):
 ipset add threatnet_block 172.30.0.15 timeout 3600 -exist
-# Unblock:
-ipset del threatnet_block 172.30.0.15
+# Unblock (-exist keeps it idempotent, Section 14):
+ipset del threatnet_block 172.30.0.15 -exist
 ```
 
 > **Known technical risk:** Routing traffic through a gateway container in Docker can take time to set up initially. If you get stuck, the fallback plan is to apply the rules to the `DOCKER-USER` chain on the host. This change must be recorded with an ADR.
@@ -681,7 +682,7 @@ Adding a new source = a new `ThreatIntelAdapter` subclass + registration in the 
 | Internal history | PostgreSQL + Redis windows | first seen, previous blocks, window counters | — | — |
 
 > **Lab reality (very important):** Attacker containers use private IPs (`172.x`); external APIs return no meaningful data for these IPs and private IPs must not be sent to external services. Therefore:
-> - If `ip_class == "private"`, external adapters return `not_applicable` and the **MockThreatIntelAdapter** takes over (lab IP → reputation mapping in `engine/.../adapters/mock_reputation.json`).
+> - If `ip_class == "private"`, external adapters return `not_applicable` and the **MockThreatIntelAdapter** takes over (lab IP → reputation mapping in `policy/mock_reputation.json`, mounted at `/etc/threatnet/mock_reputation.json`, see `MOCK_REPUTATION_FILE` in Section 17.1).
 > - To show that the real APIs work there is a separate **"replay" demo mode**: synthetic events are produced from a small list of known malicious public IPs; these IPs really are looked up in AbuseIPDB, but no real traffic is sent anywhere.
 
 #### Tiered enrichment policy (quota saving)
@@ -1110,6 +1111,7 @@ Every AI agent and developer handles failures according to this table; they do n
 | External intelligence API | Timeout, 5xx, 429 | Circuit breaker | `completeness=partial`, score from the remaining components | Circuit breaker half-open attempt |
 | Action agent | Crashed | Oldest message in the `actions` queue > 30 s | Blocks are delayed; alert | Queue is processed after restart |
 | Gateway / `ipset` | Command failed | Exit code | 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED`, high-priority alert | Manual intervention; retry from the panel |
+| Gateway | Restarted | Gateway boot id changed (reported by the gateway command receiver, ADR-019) | The `ipset` set is empty after the restart: blocks the database records as `BLOCKED` are not enforced. Until it reports "rules loaded" the gateway is not healthy and the services that depend on it wait | The action agent re-applies every unexpired block with its **remaining** TTL (`expires_at − now`); blocks already expired are moved to `EXPIRED`; an alert records the restart |
 | Sensor | Stopped | Heartbeat stopped (90 s) | `OFFLINE`, alert | Automatically `ACTIVE` when the heartbeat returns |
 | Panel | Crashed | Health check | The system keeps working autonomously; pending decisions wait until timeout | Restart |
 | `policy.yaml` | Invalid | Validation error | Old policy kept, alert | File is fixed |
@@ -1145,7 +1147,7 @@ All services produce single-line JSON logs (`shared/threatnet_shared/logging.py`
 |---|---|---|
 | `timestamp` | sensor agent | The moment the event happened on the sensor |
 | `received_at` | engine | The moment the event reached the engine |
-| `decided_at` | engine | The moment the decision was made |
+| `decided_at` | engine | The moment the decision was made. Stored as `Decision.created_at` (Section 10.4), set by the decision step, not by the database default |
 | `executed_at` | action agent | The moment the `ipset` command completed successfully |
 
 Detection→block time = `executed_at − timestamp` (first triggering event). Per stage: sensor→engine, inside the engine, engine→action.
@@ -1671,6 +1673,6 @@ What was chosen and a one-sentence rationale.
 - [ ] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified?
 - [ ] Is Prometheus mandatory, or is the panel's health screen enough?
 - [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)?
-- [ ] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly?
-- [ ] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)?
+- [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
+- [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
 - [ ] Will ADR-018 (`ScoreBreakdown` fields) be accepted?
