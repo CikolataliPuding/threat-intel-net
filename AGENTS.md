@@ -811,21 +811,22 @@ The decision (with `policy_version` and `triggering_event_id`) + breakdown + enr
 
 | Table | Key fields |
 |---|---|
-| `events` | `event_id` (PK), `sensor_id`, `sensor_type`, `sensor_zone`, `src_ip`, `event_type`, `details` (JSONB), `ts`, `received_at`; index `(src_ip, ts)` |
+| `events` | `event_id` (PK), `sensor_id`, `sensor_type`, `sensor_zone`, `sensor_status`, `src_ip`, `src_port`, `dst_port`, `ip_class`, `event_type`, `details` (JSONB), `is_whitelisted`, `source_confidence`, `schema_version`, `ts`, `received_at`; index `(src_ip, ts)` |
 | `indicators` | `ip` (PK), `state`, `current_score`, `first_seen`, `last_seen`, `block_count` |
-| `enrichments` | `id`, `ip`, `providers` (JSONB), `completeness`, `created_at` |
-| `decisions` | `decision_id`, `ip`, `score`, `breakdown` (JSONB), `outcome`, `strategy`, `policy_version`, `triggering_event_id`, `ttl_seconds`, `created_at` |
-| `approvals` | `decision_id`, `status` (`pending/approved/rejected`), `analyst`, `resolved_at` |
-| `actions` | `command_id`, `ip`, `action`, `actor`, `status`, `executed_at`, `expires_at` |
+| `enrichments` | `id`, `ip`, `event_id` (triggering event), `providers` (JSONB), `internal` (JSONB), `completeness`, `created_at` |
+| `decisions` | `decision_id`, `ip`, `score`, `breakdown` (JSONB), `outcome`, `reason`, `strategy`, `policy_version`, `triggering_event_id`, `enrichment_id`, `ttl_seconds`, `created_at` — no foreign key to `events`, which are deleted earlier (Section 20.3) |
+| `approvals` | `decision_id` (FK, cascade), `status` (`pending/approved/rejected/expired`), `analyst`, `reason` (mandatory on rejection), `created_at`, `resolved_at` |
+| `actions` | `command_id` (PK, idempotency), `decision_id` (empty for manual commands), `ip`, `action`, `actor`, `status`, `ttl_seconds`, `attempts`, `error`, `created_at`, `executed_at`, `expires_at` |
 | `whitelist` | `cidr`, `note`, `added_by` |
 | `audit_log` | `id`, `ts`, `actor`, `action`, `target`, `payload` (JSONB), `prev_hash`, `hash` — **append-only**; `hash = SHA256(prev_hash + row content)` (ADR-014) |
 | `sensors` | `sensor_id` (PK), `sensor_type`, `zone`, `status`, `agent_version`, `first_seen`, `last_heartbeat_at`, `approved_by`, `approved_at` |
 | `config_versions` | `version` (PK), `content` (JSONB), `loaded_at`, `loaded_by` |
-| `alerts` | `id`, `ts`, `severity`, `type`, `target`, `details` (JSONB), `acknowledged_by` |
+| `alerts` | `id`, `ts`, `severity`, `type`, `target`, `details` (JSONB), `acknowledged_by`, `acknowledged_at` |
 
 `indicators.state` values match the state diagram (Section 24.3) exactly: `DETECTED`, `ENRICHED`, `SCORED`, `PENDING_APPROVAL`, `BLOCKED`, `BLOCK_FAILED`, `ALERTED`, `MONITORING`, `EXPIRED`.
 
 **Database roles:** `engine_rw` (write events/decisions), `panel_rw` (approvals, whitelist), `action_rw` (actions); no application role has `UPDATE`/`DELETE` on `audit_log`. Migrations are done with Alembic and are additive only.
+The roles are `NOLOGIN` group roles created by the first migration; every service logs in with its own user that is a member of exactly one of them (passwords are secrets and never part of a migration). A trigger additionally rejects `UPDATE`, `DELETE` and `TRUNCATE` on `audit_log` for every role (ADR-014). Models and migrations: `engine/threatnet_engine/persistence/`; `make db-migrate`.
 
 ---
 
@@ -1446,7 +1447,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-11 | action-agent, gateway | 005 | Command | `tests/integration/test_ttl.py` |
 | FR-12 | panel backend | 004 | Command | `tests/e2e/test_approval_flow.py` |
 | FR-13 | panel | 015 | Observer | NFR-13 user test |
-| FR-14 | persistence `audit_log` | 014 | — | `tests/integration/test_audit_chain.py` |
+| FR-14 | persistence `audit_log` | 014 | — | `tests/unit/test_audit_hash_chain.py`, `tests/integration/test_audit_chain.py` |
 | FR-15 | engine `config/` | 011 | — | `tests/integration/test_policy_reload.py` |
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
@@ -1523,6 +1524,7 @@ Rules:
 | `make quality` | Measure all quality scenarios, write to `docs/quality/` |
 | `make demo` | Reset and prepare the demo environment |
 | `make audit-verify` | Verify the audit log hash chain |
+| `make db-migrate` | Apply the Alembic migrations (additive only) |
 
 ### 30.4 CI (`.github/workflows/ci.yml`)
 
