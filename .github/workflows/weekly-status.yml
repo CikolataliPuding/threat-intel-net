@@ -1,0 +1,35 @@
+name: weekly-status
+
+# Monday-sync agenda: status of the current milestone, overdue work, PRs waiting, issues
+# without an owner. Logic: .github/scripts/weekly-status.js.
+#   - Every Monday 06:00 UTC (09:00 Turkey time), posted as a comment on the `status-report` issue.
+#   - Actions > weekly-status > "Run workflow": dry run writes the report to the job summary only.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only write the report to the job summary"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - uses: actions/github-script@v7
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}      # empty on the schedule
+        with:
+          script: |
+            const { run } = require('./.github/scripts/weekly-status.js');
+            await run({ github, context, core, dryRun: process.env.DRY_RUN === 'true' });
