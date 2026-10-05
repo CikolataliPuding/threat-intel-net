@@ -1,0 +1,52 @@
+# Option B — no gateway container; block rules in the host's DOCKER-USER chain.
+# Throwaway lab for ADR-019; never merged into the main compose.
+name: gwlab-b
+
+x-lab: &lab
+  build: .
+  image: threatnet-gwlab:latest
+
+services:
+  # Honeypot stand-in. B2 needs a published port because Docker isolates bridge networks.
+  target:
+    <<: *lab
+    environment: { STUB_NAME: target }
+    command: python /lab/stub.py
+    ports: ["18080:8080"]
+    networks:
+      dmz_net: { ipv4_address: 172.31.0.10 }
+
+  attacker:
+    <<: *lab
+    command: sleep infinity
+    networks:
+      attacker_net: { ipv4_address: 172.30.0.15 }
+
+  # Control: never blocked.
+  attacker2:
+    <<: *lab
+    command: sleep infinity
+    networks:
+      attacker_net: { ipv4_address: 172.30.0.16 }
+
+  # B3 variant: attacker attached to dmz_net directly (shared network, topology change).
+  attacker-shared:
+    <<: *lab
+    command: sleep infinity
+    networks:
+      dmz_net: { ipv4_address: 172.31.0.15 }
+
+  mgmt-stub:
+    <<: *lab
+    environment: { STUB_NAME: mgmt-stub }
+    command: python /lab/stub.py
+    networks:
+      mgmt_net: { ipv4_address: 172.29.0.10 }
+
+networks:
+  attacker_net:
+    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
+  dmz_net:
+    ipam: { config: [{ subnet: 172.31.0.0/24 }] }
+  mgmt_net:
+    ipam: { config: [{ subnet: 172.29.0.0/24 }] }

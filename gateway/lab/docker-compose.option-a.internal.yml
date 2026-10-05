@@ -1,0 +1,5 @@
+# Override for Option A: dmz_net as a Docker "internal" network (no default route, no host NAT).
+# Usage: docker compose -f docker-compose.option-a.yml -f docker-compose.option-a.internal.yml up -d
+networks:
+  dmz_net:
+    internal: true
