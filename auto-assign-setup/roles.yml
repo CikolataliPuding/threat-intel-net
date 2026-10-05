@@ -1,0 +1,44 @@
+# Role -> GitHub username mapping (PROJECT_SPEC Section 33).
+# Used by .github/workflows/auto-assign.yml to assign issues automatically.
+#
+# - `owner` is assigned to every issue of that role.
+# - `backup` is optional; set `assign_backup: true` to assign the backup owner as well.
+# - Usernames without '@'. Every user must be a collaborator on the repository, otherwise
+#   GitHub silently ignores the assignment (the workflow log warns about it).
+# - Changing a person's role = edit this file + run the workflow once with "reassign" enabled.
+
+assign_backup: false
+
+roles:
+  1:
+    name: "Role 1 · Architect/Lead"
+    owner: CikolataliPuding
+    backup: ""
+  2:
+    name: "Role 2 · Infra & Sensors"
+    owner: ""          # TODO: GitHub username
+    backup: ""
+  3:
+    name: "Role 3 · Enrichment/Data/Security"
+    owner: ""          # TODO: GitHub username
+    backup: ""
+  4:
+    name: "Role 4 · Panel/Test/Demo"
+    owner: ""          # TODO: GitHub username
+    backup: ""
+
+# Fallback for issues that carry no role (e.g. Bug and ADR templates): area label -> role.
+# area:docs is deliberately missing because it belongs to every role.
+area_roles:
+  area:shared: 1
+  area:engine: 1
+  area:sensors: 2
+  area:infra: 2
+  area:enrichment: 3
+  area:data: 3
+  area:action-agent: 3
+  area:panel: 4
+  area:test: 4
+
+# Issues meant for the whole team are labelled with this and assigned to every role owner.
+team_label: "role:all"
