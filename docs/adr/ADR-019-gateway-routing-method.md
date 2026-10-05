@@ -122,8 +122,14 @@ Role 3). What was observed:
     unblock command must be `ipset del <ip> -exist` to meet the idempotency rule of Section 14.
   - The gateway must not masquerade, and `whitelist_static` must be aligned with the final lab
     subnets (the current `172.21.0.1/32` does not correspond to an address in this experiment).
-- Affected quality attributes: Correctness (+, real source IPs), security (+, no host access),
-  availability (−, blocks lost on gateway restart until reconciliation exists), simplicity
+  - Startup race: Docker sets `ip_forward=1` (compose `sysctls`) when the container is created,
+    and a new network namespace starts with `FORWARD` policy ACCEPT; the entrypoint sets the
+    policy to DROP only after resolving interfaces and creating the set. Until then the gateway
+    forwards unfiltered. The length of this window was not measured (TEST_LOG A7). The real
+    gateway needs a "rules loaded" healthcheck, and dependent services (honeypots, the route
+    helper, the action agent) must wait for it (`depends_on: condition: service_healthy`).
+- Affected quality attributes: Correctness (+, real source IPs), security (+, no host access;
+  −, unfiltered forwarding until the rules are loaded), availability (−, blocks lost on gateway restart until reconciliation exists), simplicity
   (−, route helper per honeypot), portability (not established beyond one machine).
 - Condition for revisiting the decision: Option A fails on another team member's machine
   (native Linux or macOS); the lab moves off a single Docker host; or the trigger mechanism
