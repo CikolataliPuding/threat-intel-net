@@ -12,6 +12,7 @@
 | 2.1 | 2026-09-23 | Section 20.2 short-password rule and empty HMAC key; Section 8 `tools/` contents; Section 36 new open decisions |
 | 2.2 | 2026-09-23 | English translation (section numbers unchanged); document files renamed to `PROJECT_PLAN.md` and `TEAM_LEAD_GUIDE.md` |
 | 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
+| 2.4 | 2026-10-05 | Section 33 five-person team: Role 5 (honeypots, their parsers, `auth_log`, security tests); ADR-013 owner Role 5 |
 
 ### How to read this document
 
@@ -1573,13 +1574,14 @@ This table is also used as a source for the "considered alternatives" sections o
 | Role | Code responsibility | Document responsibility | ADRs | Diagrams |
 |---|---|---|---|---|
 | **1. Architect / Team lead** | Engine skeleton, scoring, decision, `config/` hot reload, `shared/` schemas | Requirements, ATAM, traceability matrix, stakeholders | 001, 004, 008, 010, 011, 017 | Class, activity, indicator state diagram, C4 |
-| **2. Infrastructure and sensors** | Docker networks, gateway/ipset, honeypots, sensor-agent (parser, buffer, heartbeat), registry, rolling update | Topology, evolution, capacity | 002, 003, 009, 012, 013, 016 | Deployment, component, sensor state diagram |
+| **2. Infrastructure and sensors** | Docker networks, gateway/ipset, sensor-agent core (publisher, buffer, heartbeat), registry, broker users and TLS, rolling update | Topology, evolution, capacity | 002, 003, 009, 012, 016, 019 | Deployment, component, sensor state diagram |
 | **3. Enrichment, data and security** | Adapters, cache, rate limiter, circuit breaker, PostgreSQL schema, audit chain, action agent, masking | STRIDE, data protection, failure modes | 005, 006, 007, 014 | Sequence (enrichment and blocking) |
 | **4. Panel, observability, testing and demo** | Panel backend/frontend, WebSocket, metrics, `attack-sim`, load test, quality measurements | Use cases, test strategy, demo scenario | 015 | Use case, sequence (analyst approval) |
+| **5. Honeypots and security tests** | Cowrie configuration, HTTP honeypot, internal honeypot, their parsers (`http_parser.py`, `authlog_parser.py`), `auth_log` sensor, security tests (`tests/security/`) | Internal honeypot decision | 013 | — |
 
 Rules: Each member writes the ADRs and UML for their own area; the lead checks consistency. Each member reviews PRs in at least one other member's area (knowledge spreading, "bus factor").
 
-**In a 3-person team:** the panel part of role 4 goes to role 1, the test/demo part to role 3. **In a 5-person team:** the 5th member takes security tests, the `auth_log` sensor and quality measurements.
+**In a 3-person team:** the panel part of role 4 goes to role 1, the test/demo part to role 3. **In a 5-person team (this team):** Role 5 above takes the honeypots and their parsers from role 2 and the security tests from role 3. The boundary with role 2 is the `RawEvent` a parser produces (ADR-013); role 2 publishes it. Quality measurements stay with role 4.
 
 ---
 
@@ -1654,7 +1656,7 @@ What was chosen and a one-sentence rationale.
 | ADR-010 | Action determined by sensor zone (`internal` → `ALERT`) | Single policy, perimeter block for internal detections too | Role 1 |
 | ADR-011 | Policy hot-reloaded, code rolled out | Dynamic plugin loading, restart on every change | Role 1 |
 | ADR-012 | Stateless engine, two instances, competing consumers | Single instance, in-memory state | Role 2 |
-| ADR-013 | Normalization at the edge (in the sensor agent) | Central normalization | Role 2 |
+| ADR-013 | Normalization at the edge (in the sensor agent) | Central normalization | Role 5 |
 | ADR-014 | Audit log: INSERT-only permission + hash chain | Ordinary table, external WORM storage | Role 3 |
 | ADR-015 | Panel frontend technology | React, HTMX | Role 4 |
 | ADR-016 | Queue length limit + `reject-publish` + agent buffer | Unbounded queue, `drop-head` | Role 2 |

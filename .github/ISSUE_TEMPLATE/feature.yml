@@ -18,7 +18,7 @@ body:
         - Role 2 · Infra & Sensors
         - Role 3 · Enrichment/Data/Security
         - Role 4 · Panel/Test/Demo
-        - Role 5 · Security tests/auth_log/Quality
+        - Role 5 · Honeypots/auth_log/Security tests
     validations:
       required: true
   - type: textarea
