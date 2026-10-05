@@ -1671,7 +1671,7 @@ What was chosen and a one-sentence rationale.
 ## 36. Open Decisions (to be settled as a team)
 
 - [ ] Frontend: React or HTMX? (ADR-015)
-- [ ] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week)
+- [x] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week) **Decided (#6):** gateway container, ADR-019 (Proposed until re-run on Linux/macOS).
 - [ ] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated.
 - [ ] Source of the public malicious IP list for replay demo mode.
 - [ ] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout.
