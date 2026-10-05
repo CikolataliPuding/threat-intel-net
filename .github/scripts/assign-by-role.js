@@ -105,7 +105,7 @@ function isNoop(p) {
   );
 }
 
-const LABEL_COLORS = { 1: "5319e7", 2: "0e8a16", 3: "fbca04", 4: "0052cc" };
+const LABEL_COLORS = { 1: "5319e7", 2: "0e8a16", 3: "fbca04", 4: "0052cc", 5: "d93f0b" };
 
 async function ensureRoleLabels(github, repo, config, core) {
   const names = [...allRoles(config).map((r) => `role:${r}`)];
