@@ -903,6 +903,10 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `PASSWORD_HMAC_KEY` | sensor-agent | — | Section 20 |
 | `FIREWALL_ADAPTER` | action-agent | `ipset` | `ipset` \| `dryrun` |
 | `IPSET_NAME` | action-agent | `threatnet_block` | |
+| `GATEWAY_URL` | action-agent | `http://gateway:9099` | Gateway command receiver on `mgmt_net` (ADR-020) |
+| `GATEWAY_TOKEN` | action-agent, gateway | — | Bearer token of the receiver; never committed |
+| `GATEWAY_CHECK_INTERVAL_S` | action-agent | `10` | Gateway `boot_id` polling; a change re-applies active blocks (Section 21) |
+| `EXPIRY_SWEEP_INTERVAL_S` | action-agent | `30` | Moves expired blocks to `EXPIRED` (Section 14) |
 | `PANEL_SECRET_KEY` | panel | — | Session signing |
 | `LOG_LEVEL` | all | `INFO` | |
 | `METRICS_PORT` | engine, action-agent, panel | `9100` | |
@@ -1446,8 +1450,8 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-07 | `cache.py`, `rate_limiter.py`, `circuit_breaker.py` | 006 | Cache-Aside, Circuit Breaker | `tests/unit/test_circuit_breaker.py`, `tests/unit/test_rate_limiter.py`, `tests/unit/test_enricher.py` (QS-07) |
 | FR-08 | engine `score/` | 004, 017 | Strategy | `tests/unit/test_weighted_scoring.py` |
 | FR-09 | engine `decide/policy.py` | 004, 010 | — | `tests/unit/test_policy.py` |
-| FR-10 | policy, action-agent | 004 | — | QS-03 |
-| FR-11 | action-agent, gateway | 005 | Command | `tests/integration/test_ttl.py` |
+| FR-10 | policy, action-agent | 004 | — | QS-03, `tests/unit/test_action_agent.py` |
+| FR-11 | action-agent, gateway | 005, 020 | Command | `tests/unit/test_action_agent.py`, `tests/integration/test_action_store.py`, `tests/integration/test_ttl.py` |
 | FR-12 | panel backend | 004 | Command | `tests/e2e/test_approval_flow.py` |
 | FR-13 | panel | 015 | Observer | NFR-13 user test |
 | FR-14 | persistence `audit_log` | 014 | — | `tests/unit/test_audit_hash_chain.py`, `tests/integration/test_audit_chain.py` |
