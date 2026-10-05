@@ -26,9 +26,9 @@ roles:
     name: "Role 4 · Panel/Test/Demo"
     owner: Ethem8
     backup: ""
-  # 5-person team (Section 33): security tests, auth_log sensor, quality measurements.
+  # 5-person team (Section 33): honeypots and their parsers, auth_log sensor, security tests.
   5:
-    name: "Role 5 · Security tests/auth_log/Quality"
+    name: "Role 5 · Honeypots/auth_log/Security tests"
     owner: brkysbnc
     backup: ""
 
