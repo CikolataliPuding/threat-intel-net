@@ -71,9 +71,16 @@ def compute_hash(
     ).hexdigest()
 
 
+def _not_serializable(value: Any) -> Any:
+    raise TypeError(f"audit payload value of type {type(value).__name__} is not JSON-serializable")
+
+
 def normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """UUIDs, datetimes, enums... -> JSON-native values, exactly as JSONB will return them."""
-    result: dict[str, Any] = to_jsonable_python(payload)
+    """UUIDs, datetimes, enums... -> JSON-native values, exactly as JSONB will return them.
+
+    Anything else is refused instead of being stored in a form the verifier cannot reproduce.
+    """
+    result: dict[str, Any] = to_jsonable_python(payload, fallback=_not_serializable)
     return result
 
 

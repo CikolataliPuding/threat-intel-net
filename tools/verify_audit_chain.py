@@ -5,6 +5,7 @@ Exit codes: 0 chain intact, 1 chain broken (tampering), 2 cannot run (configurat
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import sys
 
@@ -37,6 +38,10 @@ async def _verify() -> int:
 
 
 def main(argv: list[str]) -> int:
+    argparse.ArgumentParser(
+        description="Verify the audit_log hash chain (ADR-014). Uses DATABASE_URL.",
+        epilog="Exit codes: 0 intact, 1 broken, 2 could not run.",
+    ).parse_args(argv)
     try:
         return asyncio.run(_verify())
     except (RuntimeError, SQLAlchemyError, OSError) as exc:

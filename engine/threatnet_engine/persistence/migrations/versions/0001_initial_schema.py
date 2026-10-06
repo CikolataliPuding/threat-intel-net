@@ -44,41 +44,50 @@ INDICATOR_STATES = (
     "EXPIRED",
 )
 
+# Privilege sets used below.
+READ = "SELECT"
+READ_DELETE = "SELECT, DELETE"
+APPEND = "SELECT, INSERT"
+MODIFY = "SELECT, UPDATE"
+APPEND_DELETE = "SELECT, INSERT, DELETE"
+APPEND_MODIFY = "SELECT, INSERT, UPDATE"
+FULL = "SELECT, INSERT, UPDATE, DELETE"
+
 # Least privilege per service (Section 15). Nobody gets UPDATE/DELETE on audit_log.
 GRANTS: dict[str, list[tuple[str, str]]] = {
     "engine_rw": [
-        ("SELECT, INSERT, DELETE", "events"),
-        ("SELECT, INSERT, UPDATE, DELETE", "indicators"),  # DELETE/INSERT: retention masking
-        ("SELECT, INSERT, DELETE", "enrichments"),
-        ("SELECT, INSERT, DELETE", "decisions"),
-        ("SELECT, INSERT, UPDATE, DELETE", "approvals"),  # UPDATE: approval timeout (UC-03 3c)
-        ("SELECT, DELETE", "actions"),  # DELETE: retention only
-        ("SELECT", "whitelist"),
-        ("SELECT, INSERT, UPDATE", "sensors"),
-        ("SELECT, INSERT", "config_versions"),
-        ("SELECT, INSERT", "alerts"),
-        ("SELECT, INSERT", "audit_log"),
+        (APPEND_DELETE, "events"),
+        (FULL, "indicators"),  # DELETE/INSERT: retention masking
+        (APPEND_DELETE, "enrichments"),
+        (APPEND_DELETE, "decisions"),
+        (FULL, "approvals"),  # UPDATE: approval timeout (UC-03 3c)
+        (READ_DELETE, "actions"),  # DELETE: retention only
+        (READ, "whitelist"),
+        (APPEND_MODIFY, "sensors"),
+        (APPEND, "config_versions"),
+        (APPEND, "alerts"),
+        (APPEND, "audit_log"),
     ],
     "panel_rw": [
-        ("SELECT", "events"),
-        ("SELECT, UPDATE", "indicators"),
-        ("SELECT", "enrichments"),
-        ("SELECT", "decisions"),
-        ("SELECT, INSERT, UPDATE", "approvals"),
-        ("SELECT", "actions"),
-        ("SELECT, INSERT, DELETE", "whitelist"),
-        ("SELECT, UPDATE", "sensors"),
-        ("SELECT", "config_versions"),
-        ("SELECT, UPDATE", "alerts"),
-        ("SELECT, INSERT", "audit_log"),
+        (READ, "events"),
+        (MODIFY, "indicators"),
+        (READ, "enrichments"),
+        (READ, "decisions"),
+        (APPEND_MODIFY, "approvals"),
+        (READ, "actions"),
+        (APPEND_DELETE, "whitelist"),
+        (MODIFY, "sensors"),
+        (READ, "config_versions"),
+        (MODIFY, "alerts"),
+        (APPEND, "audit_log"),
     ],
     "action_rw": [
-        ("SELECT, INSERT, UPDATE", "indicators"),
-        ("SELECT", "decisions"),
-        ("SELECT, INSERT, UPDATE", "actions"),
-        ("SELECT", "whitelist"),
-        ("SELECT, INSERT", "alerts"),
-        ("SELECT, INSERT", "audit_log"),
+        (APPEND_MODIFY, "indicators"),
+        (READ, "decisions"),
+        (APPEND_MODIFY, "actions"),
+        (READ, "whitelist"),
+        (APPEND, "alerts"),
+        (APPEND, "audit_log"),
     ],
 }
 

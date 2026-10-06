@@ -118,8 +118,15 @@ def test_timezone_of_input_does_not_change_hash() -> None:
 
 
 def test_naive_timestamp_rejected() -> None:
+    naive = T0.replace(tzinfo=None)
     with pytest.raises(ValueError):
-        canonical(T0.replace(tzinfo=None), "a", "b", "c", {})
+        canonical(naive, "a", "b", "c", {})
+
+
+def test_unserializable_payload_rejected() -> None:
+    payload = {"obj": object()}
+    with pytest.raises(TypeError, match="not JSON-serializable"):
+        normalize_payload(payload)
 
 
 def test_payload_normalized_to_json_types() -> None:

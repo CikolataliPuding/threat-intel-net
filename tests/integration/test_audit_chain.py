@@ -75,10 +75,10 @@ async def test_audit_append_and_verify(engine: AsyncEngine) -> None:
 )
 async def test_app_roles_cannot_modify_audit_log(engine: AsyncEngine, role: str, sql: str) -> None:
     async with make_sessionmaker(engine)() as session:
+        await session.execute(text(f"SET LOCAL ROLE {role}"))  # opens the transaction
         with pytest.raises(DBAPIError, match="permission denied"):
-            async with session.begin():
-                await session.execute(text(f"SET LOCAL ROLE {role}"))
-                await session.execute(text(sql))
+            await session.execute(text(sql))
+        await session.rollback()
 
 
 async def test_app_roles_can_append(engine: AsyncEngine) -> None:
@@ -93,8 +93,8 @@ async def test_trigger_blocks_owner_updates(engine: AsyncEngine) -> None:
         await audit.append(session, actor="system", action="TEST", target="t")
     async with sessions() as session:
         with pytest.raises(DBAPIError, match="append-only"):
-            async with session.begin():
-                await session.execute(text("UPDATE audit_log SET actor = 'x'"))
+            await session.execute(text("UPDATE audit_log SET actor = 'x'"))
+        await session.rollback()
 
 
 async def _set_last_target(engine: AsyncEngine, target: str) -> None:
