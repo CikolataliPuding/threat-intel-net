@@ -11,8 +11,8 @@ appended: they should end in MONITOR, which shows that a real lookup can also lo
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ipaddress
-import secrets
 import sys
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -41,7 +41,14 @@ def load_controls(base: Path | None = None) -> list[str]:
     return [str(ipaddress.ip_address(entry)) for entry in entries if entry]
 
 
-def pick(lines: Iterable[str], count: int, exclude: Iterable[str] = ()) -> list[str]:
+def pick(
+    lines: Iterable[str], count: int, exclude: Iterable[str] = (), salt: str = ""
+) -> list[str]:
+    """`count` addresses spread over the list, stable for the same `salt` (the date).
+
+    The order comes from a hash, not a random generator: which attackers appear in the demo
+    has no security impact, and a same-day refresh gives the same list.
+    """
     excluded = set(exclude)
     candidates: set[str] = set()
     for line in lines:
@@ -56,9 +63,11 @@ def pick(lines: Iterable[str], count: int, exclude: Iterable[str] = ()) -> list[
             candidates.add(str(addr))
     if len(candidates) < count:
         raise ValueError(f"source returned only {len(candidates)} usable addresses")
-    # Which attackers appear in the demo has no security impact; SystemRandom simply avoids
-    # a seedable generator.
-    return secrets.SystemRandom().sample(sorted(candidates), count)
+
+    def order(ip: str) -> str:
+        return hashlib.sha256(f"{salt}|{ip}".encode()).hexdigest()
+
+    return sorted(candidates, key=order)[:count]
 
 
 def render(ips: list[str], controls: list[str], now: datetime) -> str:
@@ -84,7 +93,8 @@ def main(argv: list[str]) -> int:
         controls = load_controls()
         response = httpx.get(SOURCE_URL, timeout=30, follow_redirects=True)
         response.raise_for_status()
-        ips = pick(response.text.splitlines(), args.count, exclude=controls)
+        today = datetime.now(UTC).date().isoformat()
+        ips = pick(response.text.splitlines(), args.count, exclude=controls, salt=today)
     except (httpx.HTTPError, OSError, ValueError) as exc:
         sys.stderr.write(f"refresh failed, keeping the old list: {exc}\n")
         return 1

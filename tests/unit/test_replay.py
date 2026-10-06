@@ -105,3 +105,11 @@ def test_refresh_picks_public_ipv4_and_adds_controls() -> None:
 def test_refresh_fails_when_source_too_small() -> None:
     with pytest.raises(ValueError):
         refresh_replay_ips.pick(["45.0.0.1"], 5)
+
+
+def test_refresh_selection_is_stable_per_day() -> None:
+    source = [f"45.0.0.{i}" for i in range(1, 51)]
+    first = refresh_replay_ips.pick(source, 5, salt="2026-12-01")
+    assert first == refresh_replay_ips.pick(list(reversed(source)), 5, salt="2026-12-01")
+    assert len(set(first)) == 5
+    assert first != refresh_replay_ips.pick(source, 5, salt="2026-12-02")
