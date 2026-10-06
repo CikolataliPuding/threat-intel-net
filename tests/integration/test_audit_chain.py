@@ -97,20 +97,30 @@ async def test_trigger_blocks_owner_updates(engine: AsyncEngine) -> None:
                 await session.execute(text("UPDATE audit_log SET actor = 'x'"))
 
 
-async def test_tampering_detected(engine: AsyncEngine) -> None:
-    sessions = make_sessionmaker(engine)
-    async with sessions() as session, session.begin():
-        await audit.append(session, actor="system", action="BLOCK", target="198.51.100.9")
-    async with sessions() as session, session.begin():
+async def _set_last_target(engine: AsyncEngine, target: str) -> None:
+    """Edits the newest row as the table owner would, bypassing the append-only trigger."""
+    async with make_sessionmaker(engine)() as session, session.begin():
         await session.execute(text("ALTER TABLE audit_log DISABLE TRIGGER USER"))
         await session.execute(
-            text(
-                "UPDATE audit_log SET target = '10.0.0.1' "
-                "WHERE id = (SELECT max(id) FROM audit_log)"
-            )
+            text("UPDATE audit_log SET target = :t WHERE id = (SELECT max(id) FROM audit_log)"),
+            {"t": target},
         )
         await session.execute(text("ALTER TABLE audit_log ENABLE TRIGGER USER"))
+
+
+async def test_tampering_detected(engine: AsyncEngine) -> None:
+    sessions = make_sessionmaker(engine)
+    original = "198.51.100.9"
+    async with sessions() as session, session.begin():
+        await audit.append(session, actor="system", action="BLOCK", target=original)
+    await _set_last_target(engine, "10.0.0.1")
+    try:
+        async with sessions() as session:
+            result = await audit.verify_chain(session)
+        assert not result.ok
+        assert result.reason == "row content does not match its hash"
+    finally:
+        # Restore the row: later tests verify the whole chain in the same database.
+        await _set_last_target(engine, original)
     async with sessions() as session:
-        result = await audit.verify_chain(session)
-    assert not result.ok
-    assert result.reason == "row content does not match its hash"
+        assert (await audit.verify_chain(session)).ok
