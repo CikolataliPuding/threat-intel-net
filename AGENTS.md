@@ -718,7 +718,7 @@ Flow: if in cache, use it (`status: cached`) → otherwise get permission from t
 
 #### Completeness
 
-`full` if all providers are `ok/cached`, `partial` if at least one failed, `none` if none are available. Scoring takes this into account (see 13.3).
+`full` if all providers are `ok/cached`, `partial` if at least one failed, `none` if none are available. Scoring takes this into account (see 13.3). Only providers that report reputation count (not GeoIP), and `not_applicable` ones are ignored, so `none` means exactly "no reputation data" (ADR-006).
 
 ### 13.3 Scoring (Strategy pattern)
 
@@ -890,7 +890,7 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `POLICY_FILE` | engine | `/etc/threatnet/policy.yaml` | |
 | `POLICY_RELOAD_INTERVAL_S` | engine | `5` | File change polling interval |
 | `ENGINE_INSTANCE_ID` | engine | `engine-a` | To tell instances apart in logs and metrics |
-| `GEOIP_DB_PATH` | engine | `/data/GeoLite2-ASN.mmdb` | |
+| `GEOIP_DB_PATH` | engine | `/data/GeoLite2-ASN.mmdb` | Not in the repository (MaxMind licence); if missing, `geoip` answers `error` and the engine keeps running |
 | `MOCK_REPUTATION_FILE` | engine | `/etc/threatnet/mock_reputation.json` | Lab IP reputations |
 | `REPLAY_MODE` | attack-sim | `false` | Section 13.2 replay demo |
 | `SENSOR_ID` | sensor-agent | `ssh-01` | Same as the RabbitMQ username |
@@ -954,6 +954,9 @@ enrichment:
   cache_ttl_seconds: { abuseipdb: 21600, virustotal: 43200, negative: 3600 }
   timeout_seconds: 3
   circuit_breaker: { failure_threshold: 5, open_seconds: 60 }
+  rate_limits:                  # Token buckets shared by all engine instances (ADR-006)
+    abuseipdb: { per_day: 1000 }  # capacity per_day/24, continuous refill
+    virustotal: { per_minute: 4, per_day: 500 }
 
 whitelist_static:               # Cannot be deleted from the panel; changed only in this file
   - 172.20.0.0/16               # mgmt_net
@@ -1440,7 +1443,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-04 | engine `registry/`, normalizer | 009 | — | QS-09 |
 | FR-05 | engine `normalize/` | 013 | Pipes and Filters | `tests/unit/test_normalizer.py` |
 | FR-06 | engine `enrich/adapters/` | 006 | Adapter, Factory | `tests/unit/test_private_ip_never_external.py` |
-| FR-07 | `cache.py`, `rate_limiter.py`, `circuit_breaker.py` | 006 | Cache-Aside, Circuit Breaker | `tests/unit/test_circuit_breaker.py`, QS-07 |
+| FR-07 | `cache.py`, `rate_limiter.py`, `circuit_breaker.py` | 006 | Cache-Aside, Circuit Breaker | `tests/unit/test_circuit_breaker.py`, `tests/unit/test_rate_limiter.py`, `tests/unit/test_enricher.py` (QS-07) |
 | FR-08 | engine `score/` | 004, 017 | Strategy | `tests/unit/test_weighted_scoring.py` |
 | FR-09 | engine `decide/policy.py` | 004, 010 | — | `tests/unit/test_policy.py` |
 | FR-10 | policy, action-agent | 004 | — | QS-03 |
