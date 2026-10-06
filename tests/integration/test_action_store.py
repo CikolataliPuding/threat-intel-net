@@ -1,59 +1,18 @@
-"""Action-agent store against a real PostgreSQL (Sections 14, 15).
-
-Runs only when TEST_DATABASE_URL points to an EMPTY, disposable database whose user may create
-roles (see test_audit_chain.py).
-"""
+"""Action-agent store against a real PostgreSQL (Sections 14, 15). Fixtures: conftest.py."""
 
 from __future__ import annotations
 
-import os
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import uuid4
 
-import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from threatnet_action.store import ActionRecord, AlertSpec, SqlActionStore
 from threatnet_engine.persistence import audit
-from threatnet_engine.persistence.db import make_engine, make_sessionmaker
 from threatnet_shared.enums import ActionType, IndicatorState
 from threatnet_shared.schemas import BlockCommand
 
-URL = os.environ.get("TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
-ALEMBIC_INI = (
-    Path(__file__).resolve().parents[2]
-    / "engine"
-    / "threatnet_engine"
-    / "persistence"
-    / "alembic.ini"
-)
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-
-
-@pytest.fixture(scope="module")
-def migrated() -> None:
-    cfg = Config(str(ALEMBIC_INI))
-    cfg.set_main_option("sqlalchemy.url", URL)
-    command.upgrade(cfg, "head")
-
-
-@pytest.fixture
-async def sessions(migrated: None) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine: AsyncEngine = make_engine(URL)
-    factory = make_sessionmaker(engine)
-    async with factory() as s, s.begin():
-        await s.execute(
-            text(
-                "TRUNCATE events, indicators, enrichments, decisions, actions, whitelist, alerts CASCADE"
-            )
-        )
-    yield factory
-    await engine.dispose()
 
 
 def _cmd(ip: str, ttl: int = 3600) -> BlockCommand:
