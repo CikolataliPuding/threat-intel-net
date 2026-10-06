@@ -1,7 +1,7 @@
 .PHONY: install up down logs test test-all lint sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify db-migrate
 
 install:
-	pip install -e ".[dev]" -e ./shared -e ./engine
+	pip install -e ".[dev]" -e ./shared -e ./engine -e ./action-agent
 
 up:
 	docker compose up -d --build
@@ -19,7 +19,7 @@ test-all:
 	pytest tests
 
 lint:
-	ruff check . && black --check . && mypy shared engine
+	ruff check . && black --check . && mypy shared engine action-agent
 
 sensor-add:            ## make sensor-add NAME=ssh-04 TYPE=honeypot_ssh ZONE=dmz
 	python tools/sensor_admin.py add --name $(NAME) --type $(TYPE) --zone $(ZONE)
