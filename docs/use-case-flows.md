@@ -27,7 +27,7 @@ Actors: Attacker (indirect; does not use the system, triggers it), Sensor, SOC A
    2. The engine validates, normalizes and deduplicates the event.
    3. The engine takes the sensor's status and zone from the sensor registry.
    4. The engine stores the event and links it to the indicator.
-   5. The audit log is written; scoring continues with UC-02.
+   5. Scoring continues with UC-02.
 * **Alternative flows:**
    * 1a. Message broker unreachable → the agent buffers the events on local disk and sends them when the broker is back.
    * 2a. Event is invalid → rejected, error logged.
@@ -76,15 +76,16 @@ Actors: Attacker (indirect; does not use the system, triggers it), Sensor, SOC A
 * **Main flow:**
    1. The analyst opens the indicator.
    2. The analyst selects "Block" or "Unblock" and enters a reason.
-   3. The engine checks the whitelist.
-   4. The system produces a command with `actor=analyst:<name>`.
-   5. The action agent updates `ipset` (adds with a TTL, or removes).
+   3. For a block, the panel backend checks the whitelist.
+   4. The panel backend sends a `BlockCommand` (block) or `UNBLOCK` (unblock) with `actor=analyst:<name>`.
+   5. The action agent checks the whitelist again (block only) and adds the IP to `ipset` with a TTL, or removes it.
    6. The panel shows the result; the audit log is written.
 * **Alternative flows:**
    * 2a. The reason is empty → the system asks for it; nothing is sent.
    * 3a. IP is whitelisted → block is refused, the analyst is informed.
-   * 5a. `ipset` command fails → 3 retries, then `failed` and an alert.
-   * 5b. IP is already in the requested state → no change, the analyst is informed.
+   * 5a. IP is whitelisted at the action agent → action `skipped_whitelisted`, warning to the administrator.
+   * 5b. `ipset` command fails → 3 retries, then `failed` and an alert.
+   * 5c. IP is already in the requested state → no change, the analyst is informed.
 * **Postcondition:** `indicators.state = BLOCKED` (block) or `MONITORING` (unblock); the action is in the audit log with the analyst and the reason.
 
 ## UC-05: Inspect indicator history and decision rationale
@@ -108,11 +109,11 @@ Actors: Attacker (indirect; does not use the system, triggers it), Sensor, SOC A
    2. The administrator adds or removes an entry (IP or range) and enters a reason.
    3. The system validates the entry.
    4. The system saves it and writes the audit log.
-   5. The engine and the action agent use the new list from the next decision on.
+   5. The panel backend, the engine and the action agent use the new list from the next decision on.
 * **Alternative flows:**
    * 2a. The reason is empty → the system asks for it.
    * 3a. Entry is invalid or already exists → rejected with a message.
-   * 4a. A currently blocked IP is added → the block is lifted and the indicator goes to `MONITORING`.
+   * 3b. Entry is in `whitelist_static` → it cannot be removed from the panel; it is changed only in `policy.yaml`.
 * **Postcondition:** Whitelist updated; whitelisted addresses are never blocked.
 
 ## UC-07: Add and approve a new sensor
@@ -131,33 +132,33 @@ Actors: Attacker (indirect; does not use the system, triggers it), Sensor, SOC A
 
 ## UC-08: Update the policy configuration
 
-* **Precondition:** The administrator is logged in.
+* **Precondition:** The administrator can edit `policy/policy.yaml`; the engine is running.
 * **Main flow:**
-   1. The administrator opens the policy configuration.
-   2. The administrator changes values (e.g. score thresholds, block TTL, approval timeout).
-   3. The system validates the values.
-   4. The system saves a new version and writes the audit log with the old and new values.
-   5. The system loads the new policy without a restart; it applies from the next evaluation.
+   1. The administrator edits `policy/policy.yaml` and increases `version`.
+   2. The administrator runs `make policy-reload` (or the engine detects the file change).
+   3. The engine validates the file.
+   4. The engine loads the new policy; it applies from the next evaluation.
+   5. The engine writes the new version to `config_versions`.
 * **Alternative flows:**
-   * 3a. Values are out of range or inconsistent (e.g. low threshold ≥ high threshold) → rejected, nothing is saved.
-   * 4a. Save or load fails → the previous policy stays active, the administrator is informed.
-* **Postcondition:** New policy active; decisions already made are not changed.
+   * 3a. File is invalid → the old policy stays active and an alert is raised.
+   * 3b. `version` is not greater than the current one → the load is rejected, the old policy stays.
+* **Postcondition:** The new policy is active and recorded in `config_versions`; decisions already made are not changed.
+* **Note:** The panel only reads the configuration (`GET /api/config`); it does not edit it.
 
 ## UC-09: Block expiry
 
-* **Precondition:** At least one block has a TTL.
-* **Trigger:** The block's TTL runs out.
+* **Precondition:** At least one active block exists in `ipset`; the action agent is running.
+* **Trigger:** The `ipset` timeout of a block ends.
 * **Main flow:**
-   1. The scheduler finds the blocks whose TTL has passed.
-   2. The scheduler produces an unblock command with `actor=scheduler`.
-   3. The action agent removes the IP from `ipset`.
-   4. The indicator goes to `MONITORING`.
-   5. The panel updates; the audit log is written.
+   1. The kernel removes the entry from `ipset` when its timeout ends.
+   2. The action agent's periodic sweep finds the indicators whose block has expired.
+   3. The action agent moves the indicator to `EXPIRED`.
+   4. The action agent writes the audit row (`actor=system`).
 * **Alternative flows:**
-   * 1a. No expired block → the run ends, nothing is done.
-   * 3a. Removal fails → the block stays; the scheduler tries again in the next run, and an alert is raised after repeated failures.
-   * 4a. The IP reaches the block threshold again (repeat offender) → a new block starts with UC-02 with a longer TTL.
-* **Postcondition:** Expired blocks are lifted; history is kept.
+   * 1a. The gateway restarted → active blocks are re-applied with the remaining TTL.
+   * 2a. No expired block → the sweep ends, nothing is done.
+   * 3a. The IP reaches the block threshold again (repeat offender) → a new block starts with UC-02 with a longer TTL.
+* **Postcondition:** The entry is gone from `ipset`, `indicators.state = EXPIRED`, the audit row is written.
 
 ## UC-10: Monitor system and sensor health
 
