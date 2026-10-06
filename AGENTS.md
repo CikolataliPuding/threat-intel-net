@@ -952,6 +952,13 @@ ttl:
   multiplier: 2
   max_seconds: 86400
 
+retention:                      # Section 20.3; cleanup job runs daily on one engine instance
+  events_days: 30
+  enrichments_days: 30
+  decisions_days: 365           # approvals are deleted with their decision
+  actions_days: 365
+  indicator_mask_days: 90       # inactive indicators: last IPv4 octet / IPv6 /64 masked
+
 enrichment:
   skip_external_for_event_types_only: [connection, http_probe]   # Quota protection
   virustotal_when_abuseipdb_between: [20, 79]
@@ -1096,7 +1103,7 @@ Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this pas
 | Indicators with no activity for 90 days | 90 days | Last IP octet masked |
 | Redis cache | TTLs in Section 17.2 | Deleted automatically |
 
-The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock).
+The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock). Periods are configured in `policy.yaml > retention` (Section 17.2). Indicators in an active state (`BLOCKED`, `BLOCK_FAILED`, `PENDING_APPROVAL`, `ALERTED`) are never masked; addresses that mask to the same value are merged. Every run writes one audit row. The audit log itself is not archived by the prototype (ADR-014).
 
 ### 20.4 Access and Transfer
 
