@@ -9,5 +9,6 @@ data/
 *.mmdb
 buffer.jsonl
 node_modules/
+attack-sim/replay_ips.txt
 dist/
 *.egg-info/

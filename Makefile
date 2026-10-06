@@ -1,4 +1,4 @@
-.PHONY: install up down logs test test-all lint sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify db-migrate
+.PHONY: install up down logs test test-all lint sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify db-migrate replay replay-ips
 
 install:
 	pip install -e ".[dev]" -e ./shared -e ./engine -e ./action-agent
@@ -50,3 +50,9 @@ audit-verify:
 
 db-migrate:            ## Section 15: additive Alembic migrations, DATABASE_URL from .env
 	alembic -c engine/threatnet_engine/persistence/alembic.ini upgrade head
+
+replay:                ## FR-18: synthetic events for public IPs (REPLAY_MODE=true, replay sensor credentials)
+	python attack-sim/replay.py --ips replay_ips.txt
+
+replay-ips:            ## refresh the replay IP list shortly before the demo (decision #13)
+	python tools/refresh_replay_ips.py

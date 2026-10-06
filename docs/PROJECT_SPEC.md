@@ -1465,7 +1465,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-15 | engine `config/` | 011 | — | `tests/integration/test_policy_reload.py` |
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
-| FR-18 | attack-sim replay | 006 | — | Demo step 7 |
+| FR-18 | attack-sim replay | 006 | — | Demo step 7, `tests/unit/test_replay.py` |
 | FR-19 | `authlog_parser.py` | 013, 017 | Adapter | QS-03 |
 | NFR-01 | whole pipeline | 002, 003, 008 | — | QS-01 |
 | NFR-02 | RabbitMQ, engine | 002, 012 | — | QS-02 |
@@ -1538,6 +1538,8 @@ Rules:
 | `make quality` | Measure all quality scenarios, write to `docs/quality/` |
 | `make demo` | Reset and prepare the demo environment |
 | `make audit-verify` | Verify the audit log hash chain |
+| `make replay` | Replay demo mode: synthetic events for public IPs (FR-18) |
+| `make replay-ips` | Refresh the replay IP list (decision #13) |
 | `make db-migrate` | Apply the Alembic migrations (additive only) |
 
 ### 30.4 CI (`.github/workflows/ci.yml`)
