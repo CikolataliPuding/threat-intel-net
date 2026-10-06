@@ -52,7 +52,7 @@ db-migrate:            ## Section 15: additive Alembic migrations, DATABASE_URL 
 	alembic -c engine/threatnet_engine/persistence/alembic.ini upgrade head
 
 replay:                ## FR-18: synthetic events for public IPs (REPLAY_MODE=true, replay sensor credentials)
-	python attack-sim/replay.py --ips attack-sim/replay_ips.txt
+	python attack-sim/replay.py --ips replay_ips.txt
 
 replay-ips:            ## refresh the replay IP list shortly before the demo (decision #13)
 	python tools/refresh_replay_ips.py

@@ -57,24 +57,49 @@ def test_refuses_to_publish_without_replay_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv("REPLAY_MODE", raising=False)
-    ips = tmp_path / "ips.txt"
-    ips.write_text("1.1.1.1\n", encoding="utf-8")
-    assert replay.main(["--ips", str(ips)]) == 2
+    monkeypatch.setattr(replay, "ATTACK_SIM_DIR", tmp_path)
+    (tmp_path / "ips.txt").write_text("1.1.1.1", encoding="utf-8")
+    assert replay.main(["--ips", "ips.txt"]) == 2
 
 
-def test_dry_run_prints_events(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    ips = tmp_path / "ips.txt"
-    ips.write_text("1.1.1.1\n", encoding="utf-8")
-    assert replay.main(["--ips", str(ips), "--dry-run"]) == 0
+def test_dry_run_prints_events(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(replay, "ATTACK_SIM_DIR", tmp_path)
+    (tmp_path / "ips.txt").write_text("1.1.1.1", encoding="utf-8")
+    assert replay.main(["--ips", "ips.txt", "--dry-run"]) == 0
     assert capsys.readouterr().out.count("event.honeypot_ssh.") == replay.FAILED_LOGINS_PER_IP + 1
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["", ".", "..", "../policy/policy.yaml", "sub/ips.txt", "C:/Windows/win.ini", "/etc/passwd"],
+)
+def test_list_paths_outside_attack_sim_refused(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError, match="file name inside"):
+        replay.list_file(name, tmp_path)
+    with pytest.raises(ValueError, match="file name inside"):
+        refresh_replay_ips.attack_sim_file(name, tmp_path)
+
+
+def test_dry_run_rejects_path_argument(capsys: pytest.CaptureFixture[str]) -> None:
+    assert replay.main(["--ips", "../policy/policy.yaml", "--dry-run"]) == 2
+    assert "file name inside" in capsys.readouterr().err
+
+
+def test_repository_controls_are_public() -> None:
+    controls = refresh_replay_ips.load_controls()
+    assert controls == ["1.1.1.1", "8.8.8.8", "9.9.9.9"]
+    assert replay.load_ips(controls) == controls
 
 
 def test_refresh_picks_public_ipv4_and_adds_controls() -> None:
     source = ["# blocklist", "45.0.0.1", "45.0.0.2", "10.0.0.1", "::1", "junk", "8.8.8.8"]
-    ips = refresh_replay_ips.pick(source, 2, seed=1)
+    controls = ["8.8.8.8"]
+    ips = refresh_replay_ips.pick(source, 2, exclude=controls)
     assert sorted(ips) == ["45.0.0.1", "45.0.0.2"]
-    text = refresh_replay_ips.render(ips, T0)
-    assert replay.load_ips(text.splitlines()) == [*ips, *refresh_replay_ips.CONTROLS]
+    text = refresh_replay_ips.render(ips, controls, T0)
+    assert replay.load_ips(text.splitlines()) == [*ips, *controls]
 
 
 def test_refresh_fails_when_source_too_small() -> None:

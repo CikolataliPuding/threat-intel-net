@@ -10,9 +10,9 @@ enrichment policy does not skip the external lookup (ADR-006).
 
 Run (inside the lab, with credentials of the replay sensor, see `make sensor-add`):
     REPLAY_MODE=true SENSOR_ID=replay-01 RABBITMQ_URL=amqps://replay-01:...@rabbitmq:5671/ \
-        python attack-sim/replay.py --ips attack-sim/replay_ips.txt --limit 10
+        python attack-sim/replay.py --ips replay_ips.txt --limit 10
 Without a broker:
-    python attack-sim/replay.py --ips attack-sim/replay_ips.txt --dry-run
+    python attack-sim/replay.py --ips replay_ips.txt --dry-run
 """
 
 from __future__ import annotations
@@ -31,11 +31,22 @@ from typing import Any
 from threatnet_shared.enums import EXCHANGE_EVENTS, EventType, SensorType
 from threatnet_shared.schemas import RawEvent
 
+# IP lists are read only from this directory; --ips takes a file name, not a path.
+ATTACK_SIM_DIR = Path(__file__).resolve().parent
 DEFAULT_SENSOR_ID = "replay-01"
 FAILED_LOGINS_PER_IP = 5
 USERNAMES = ("root", "admin", "ubuntu", "test", "oracle")
 
 Publish = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+
+def list_file(name: str, base: Path | None = None) -> Path:
+    """Resolves a bare file name inside the attack-sim directory; anything else is refused."""
+    directory = (base or ATTACK_SIM_DIR).resolve()
+    path = (directory / name).resolve()
+    if not name or Path(name).name != name or path.parent != directory:
+        raise ValueError(f"{name!r} must be a file name inside {directory}")
+    return path
 
 
 def load_ips(lines: Iterable[str]) -> list[str]:
@@ -104,12 +115,15 @@ async def _broker_publish(key: str, body: dict[str, Any]) -> None:
 
 
 async def _stdout_publish(key: str, body: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps({"routing_key": key, "body": body}) + "\n")
+    line = json.dumps({"routing_key": key, "body": body}) + "\n"
+    await asyncio.to_thread(sys.stdout.write, line)
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--ips", type=Path, default=Path("attack-sim/replay_ips.txt"))
+    parser.add_argument(
+        "--ips", default="replay_ips.txt", help="file name inside attack-sim/ (no path)"
+    )
     parser.add_argument("--limit", type=int, default=10, help="at most this many IPs")
     parser.add_argument("--pause", type=float, default=0.2, help="seconds between events")
     parser.add_argument("--dry-run", action="store_true", help="print events, publish nothing")
@@ -119,7 +133,8 @@ def main(argv: list[str]) -> int:
         sys.stderr.write("refusing to publish: set REPLAY_MODE=true (Section 17.1)\n")
         return 2
     try:
-        ips = load_ips(args.ips.read_text(encoding="utf-8").splitlines())[: args.limit]
+        source = list_file(args.ips)
+        ips = load_ips(source.read_text(encoding="utf-8").splitlines())[: args.limit]
     except (OSError, ValueError) as exc:
         sys.stderr.write(f"cannot load IP list: {exc}\n")
         return 2
