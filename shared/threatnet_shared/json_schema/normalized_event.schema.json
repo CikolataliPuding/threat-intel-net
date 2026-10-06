@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "IPClass": {
+      "enum": [
+        "public",
+        "private",
+        "reserved"
+      ],
+      "title": "IPClass",
+      "type": "string"
+    },
+    "SensorStatus": {
+      "enum": [
+        "QUARANTINED",
+        "ACTIVE",
+        "OFFLINE",
+        "DISABLED",
+        "REJECTED"
+      ],
+      "title": "SensorStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "sensor_id": {
+      "title": "Sensor Id",
+      "type": "string"
+    },
+    "sensor_type": {
+      "title": "Sensor Type",
+      "type": "string"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "src_ip": {
+      "title": "Src Ip",
+      "type": "string"
+    },
+    "src_port": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Src Port"
+    },
+    "dst_port": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Dst Port"
+    },
+    "event_type": {
+      "title": "Event Type",
+      "type": "string"
+    },
+    "details": {
+      "additionalProperties": true,
+      "title": "Details",
+      "type": "object"
+    },
+    "ip_class": {
+      "$ref": "#/$defs/IPClass"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "sensor_zone": {
+      "title": "Sensor Zone",
+      "type": "string"
+    },
+    "sensor_status": {
+      "$ref": "#/$defs/SensorStatus"
+    },
+    "is_whitelisted": {
+      "default": false,
+      "title": "Is Whitelisted",
+      "type": "boolean"
+    },
+    "source_confidence": {
+      "default": 1.0,
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Source Confidence",
+      "type": "number"
+    }
+  },
+  "required": [
+    "sensor_id",
+    "sensor_type",
+    "timestamp",
+    "src_ip",
+    "event_type",
+    "ip_class",
+    "received_at",
+    "sensor_zone",
+    "sensor_status"
+  ],
+  "title": "NormalizedEvent",
+  "type": "object"
+}

@@ -3,7 +3,12 @@
 Why this lives in the repo: the initial backlog is derived from PROJECT_SPEC (Sections 26-36)
 and PROJECT_PLAN (B.7). Keeping the generator here documents where every card came from and lets
 the board be rebuilt if it is ever lost. The script is idempotent: re-running it skips labels,
-milestones and issues that already exist and only re-applies project fields.
+milestones and issues that already exist and only re-applies project fields (Role, Priority, Size,
+Spec ref, Start, Target). Status is set only on newly created cards, so a re-run keeps progress.
+
+Changing roles: edit ROLES / the card's role here, .github/roles.yml and PROJECT_SPEC Section 33.
+A new select option (e.g. a new role) must be added once in the board UI (Settings > Fields), because
+replacing a field's options through the API can clear the values already set on cards.
 
 Requirements: GitHub CLI (`gh`) logged in with the `project` scope (the script only borrows its
 token locally; all API calls go over one kept-alive HTTPS connection, which matters on flaky
@@ -43,6 +48,9 @@ ROLES = {
     2: "Role 2 · Infra & Sensors",
     3: "Role 3 · Enrichment/Data/Security",
     4: "Role 4 · Panel/Test/Demo",
+    # Five-person team (PROJECT_SPEC Section 33, 2026-10-05): took the honeypots from role 2 and
+    # the security tests from role 3. Must match .github/roles.yml and the feature issue form.
+    5: "Role 5 · Honeypots/auth_log/Security tests",
 }
 
 STATUS_OPTIONS = [
@@ -204,7 +212,7 @@ def backlog() -> list[Card]:
             "S",
             "§30.3",
             "Each member comments on this issue with OS, Python version and a green run.",
-            ["All four members confirmed"],
+            ["All five members confirmed"],
         ),
         Card(
             "Finalize shared schemas and generate JSON Schema for contract tests",
@@ -265,7 +273,7 @@ def backlog() -> list[Card]:
         ),
         _decision(
             "Internal honeypot: Cowrie or another service (e.g. fake SMB)",
-            2,
+            5,
             "M2",
             4,
             "§9.1; §36",
@@ -362,7 +370,7 @@ def backlog() -> list[Card]:
             "M2",
             4,
         ),
-        _adr(13, "Normalization at the edge (sensor-agent)", "central normalization", 2, "M2", 4),
+        _adr(13, "Normalization at the edge (sensor-agent)", "central normalization", 5, "M2", 4),
         _adr(
             5,
             "Time-limited escalating blocks with ipset timeout",
@@ -560,7 +568,7 @@ def backlog() -> list[Card]:
         ),
         Card(
             "Cowrie configuration: believable hostname and banner",
-            2,
+            5,
             ["type:feature", "area:sensors"],
             "M4",
             (6, 6),
@@ -572,7 +580,7 @@ def backlog() -> list[Card]:
         ),
         Card(
             "HTTP honeypot (fake admin endpoints)",
-            2,
+            5,
             ["type:feature", "area:sensors"],
             "M4",
             (6, 6),
@@ -580,7 +588,13 @@ def backlog() -> list[Card]:
             "M",
             "§6; FR-01",
             "`/admin`, `/wp-login.php`, `/.env` etc.",
-            ["Produces http_probe / http_exploit_attempt events"],
+            [
+                "Produces http_probe / http_exploit_attempt events",
+                (
+                    "`sensors/sensor-agent/parsers/http_parser.py` maps the honeypot log to "
+                    "`RawEvent`; golden-file contract test in `tests/contract/`"
+                ),
+            ],
         ),
         Card(
             "sensor-agent: Cowrie parser and publisher with confirms",
@@ -914,7 +928,7 @@ def backlog() -> list[Card]:
         ),
         Card(
             "Optional auth_log sensor",
-            2,
+            5,
             ["type:feature", "area:sensors"],
             "M6",
             (10, 10),
@@ -941,7 +955,7 @@ def backlog() -> list[Card]:
     c += [
         Card(
             "Security tests: rogue sensor, spoofing, reputation, plaintext password",
-            3,
+            5,
             ["type:test", "area:test"],
             "M7",
             (11, 11),
@@ -1297,23 +1311,32 @@ def option_id(fields: dict[str, Any], field_name: str, option: str) -> str | Non
     return None
 
 
-def set_fields(api: Api, pid: str, item: str, fields: dict[str, Any], card: Card) -> None:
-    """Set all project fields of one item in a single GraphQL request."""
+def set_fields(
+    api: Api, pid: str, item: str, fields: dict[str, Any], card: Card, new: bool
+) -> None:
+    """Set all project fields of one item in a single GraphQL request.
+
+    Status is only set on a newly created card; on a re-run it is left alone so that the
+    team's progress (In progress, Done, ...) is not reset.
+    """
     start, end = week_dates(card.weeks)
-    status = "Ready" if card.weeks[0] == 1 else "Backlog"
-    if option_id(fields, "Status", status) is None:
-        status = "Todo"
-    values: list[tuple[str, str]] = []
     selects = {
-        "Status": status,
         "Role": ROLES[card.role],
         "Priority": card.priority,
         "Size": card.size,
     }
+    if new:
+        status = "Ready" if card.weeks[0] == 1 else "Backlog"
+        if option_id(fields, "Status", status) is None:
+            status = "Todo"
+        selects["Status"] = status
+    values: list[tuple[str, str]] = []
     for fname, value in selects.items():
         oid = option_id(fields, fname, value)
         if oid:
             values.append((fields[fname]["id"], f"{{singleSelectOptionId:{json.dumps(oid)}}}"))
+        elif fname in fields:
+            print(f"  WARNING: option '{value}' missing in field '{fname}'; add it in the board UI")
     for fname, kind, value in (
         ("Spec ref", "text", card.spec),
         ("Start", "date", start),
@@ -1398,9 +1421,12 @@ def main(argv: list[str]) -> int:
     known = existing_issues(api) if not args.dry_run else {}
     cards = backlog()
     for n, card in enumerate(cards, 1):
-        issue = known.get(card.title) or create_issue(api, card, milestones[card.milestone])
+        issue = known.get(card.title)
+        new = issue is None
+        if issue is None:
+            issue = create_issue(api, card, milestones[card.milestone])
         item = add_item(api, pid, str(issue["node_id"]))
-        set_fields(api, pid, item, fields, card)
+        set_fields(api, pid, item, fields, card, new)
         print(f"[{n}/{len(cards)}] {card.title}")
     print(f"done: {len(cards)} cards on '{PROJECT_TITLE}'")
     return 0

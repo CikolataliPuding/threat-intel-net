@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Completeness": {
+      "enum": [
+        "full",
+        "partial",
+        "none"
+      ],
+      "title": "Completeness",
+      "type": "string"
+    },
+    "InternalHistory": {
+      "additionalProperties": true,
+      "description": "Internal sources (PostgreSQL + Redis windows), Section 10.3 `internal`.",
+      "properties": {
+        "first_seen": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Seen"
+        },
+        "events_10m": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Events 10M",
+          "type": "integer"
+        },
+        "distinct_sensors_10m": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Distinct Sensors 10M",
+          "type": "integer"
+        },
+        "previous_blocks": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Previous Blocks",
+          "type": "integer"
+        }
+      },
+      "title": "InternalHistory",
+      "type": "object"
+    },
+    "ProviderResult": {
+      "additionalProperties": true,
+      "description": "One provider's answer (Section 10.3); the provider name is the key in `providers`.\n\nProvider-specific fields (`abuse_confidence`, `total_reports`, `country`, `usage_type`,\n`asn`, `last_analysis_stats`, ...) are flat extra fields, not nested.",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/ProviderStatus"
+        },
+        "cached": {
+          "default": false,
+          "title": "Cached",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "ProviderResult",
+      "type": "object"
+    },
+    "ProviderStatus": {
+      "enum": [
+        "ok",
+        "cached",
+        "skipped",
+        "rate_limited",
+        "circuit_open",
+        "error",
+        "not_applicable"
+      ],
+      "title": "ProviderStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "ip": {
+      "title": "Ip",
+      "type": "string"
+    },
+    "providers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ProviderResult"
+      },
+      "title": "Providers",
+      "type": "object"
+    },
+    "internal": {
+      "$ref": "#/$defs/InternalHistory"
+    },
+    "completeness": {
+      "$ref": "#/$defs/Completeness",
+      "default": "none"
+    }
+  },
+  "required": [
+    "ip"
+  ],
+  "title": "EnrichmentResult",
+  "type": "object"
+}
