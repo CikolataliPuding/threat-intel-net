@@ -1,0 +1,13 @@
+.env
+*.pyc
+__pycache__/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+data/
+*.mmdb
+buffer.jsonl
+node_modules/
+dist/
+*.egg-info/

@@ -1,0 +1,37 @@
+# Skeleton — services are added as they are completed (PROJECT_SPEC Sections 7.2, 9)
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    networks: [mgmt_net]
+    ports: ["15672:15672"]
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "ping"], interval: 10s, retries: 10 }
+
+  redis:
+    image: redis:7-alpine
+    networks: [mgmt_net]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: threatnet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: threatnet
+    networks: [mgmt_net]
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  # engine-a and engine-b: SEPARATE services to allow rolling updates (Section 18.3)
+  # Give every engine service a healthcheck; make engine-rollout depends on it.
+  # engine-a: { build: ./engine, env_file: .env, networks: [mgmt_net], depends_on: [rabbitmq, redis, postgres] }
+  # engine-b: same definition, ENGINE_INSTANCE_ID=engine-b
+
+  # TODO(spec: Section 9): gateway, honeypots, sensor agents, action-agent, panel
+  # TODO(spec: Section 9): dmz_net, attacker_net, internal_net networks and routing
+
+networks:
+  mgmt_net:
+  # dmz_net:
+  # attacker_net:
+  # internal_net:
+
+volumes:
+  pgdata:

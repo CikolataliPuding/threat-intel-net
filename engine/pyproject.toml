@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "threatnet-engine"
+version = "0.1.0"
+description = "Analysis engine (PROJECT_SPEC Section 13)"
+requires-python = ">=3.12"
+dependencies = ["threatnet-shared"]
+
+[tool.setuptools.packages.find]
+include = ["threatnet_engine*"]

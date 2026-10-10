@@ -1,0 +1,1 @@
+{"eventid":"cowrie.login.failed","username":"root","password":"123456","src_ip":"172.30.0.15","src_port":51234,"dst_port":22,"session":"a1b2c3","timestamp":"2026-10-05T03:12:44.512Z","sensor":"ssh-01"}
