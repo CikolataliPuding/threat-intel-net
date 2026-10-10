@@ -14,6 +14,7 @@
 | 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
 | 2.4 | 2026-10-05 | Section 33 five-person team: Role 5 (honeypots, their parsers, `auth_log`, security tests); ADR-013 owner Role 5 |
 | 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
+| 2.6 | 2026-10-10 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 36 plaintext password in the sensor-local log (#43) |
 
 ### How to read this document
 
@@ -489,6 +490,16 @@ Cowrie mapping:
 | `cowrie.command.input` | `command` (`details.input`) |
 | `cowrie.session.file_download` | `file_download` (`details.url`, `details.shasum`) |
 
+HTTP honeypot mapping (`sensors/http-honeypot`, `parsers/http_parser.py`):
+
+| Request | `event_type` |
+|---|---|
+| Any request to a decoy or unknown path (`/admin`, `/wp-login.php`, `/.env`, ...) | `http_probe` |
+| Credential POST to a decoy login form (`/admin`, `/wp-login.php`) | `login_failed` (`details.username`, masked password) |
+| A request carrying a known attack pattern (path traversal, SQL injection, log4shell, ...) | `http_exploit_attempt` (`details.rules` names the patterns) |
+
+An attack pattern wins over a credential POST. A credential POST is `login_failed` and not `http_exploit_attempt` because `login_failed` is scored per attempt (Section 13.3, 20 + 2 per event, at most 50) while `http_exploit_attempt` is a flat 60, which would over-score ordinary brute force (#43).
+
 ### 10.2 NormalizedEvent (inside the pipeline)
 
 `RawEvent` + the following fields:
@@ -902,6 +913,8 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `SENSOR_BUFFER_MAX_MB` | sensor-agent | `100` | |
 | `HEARTBEAT_INTERVAL_S` | sensor-agent | `30` | |
 | `PASSWORD_HMAC_KEY` | sensor-agent | — | Section 20 |
+| `HTTP_HONEYPOT_LOG_PATH` | http-honeypot | `/var/log/http-honeypot/access.json` | JSON access log the HTTP sensor agent tails (`SENSOR_LOG_PATH` of that agent). Sensor-local: contains the credential fields of login POSTs in clear (Section 36) |
+| `HTTP_HONEYPOT_PUBLIC_PORT` | http-honeypot | `80` | Port reported as `dst_port`; the container itself listens on 8080 and Compose maps the public port. The honeypot also reads `SENSOR_ID` |
 | `FIREWALL_ADAPTER` | action-agent | `ipset` | `ipset` \| `dryrun` |
 | `IPSET_NAME` | action-agent | `threatnet_block` | |
 | `PANEL_SECRET_KEY` | panel | — | Session signing |
@@ -1119,6 +1132,7 @@ Every AI agent and developer handles failures according to this table; they do n
 | Panel | Crashed | Health check | The system keeps working autonomously; pending decisions wait until timeout | Restart |
 | `policy.yaml` | Invalid | Validation error | Old policy kept, alert | File is fixed |
 | Poison message | Cannot be parsed | Validation error | To the `*.dlq` queue after 3 attempts | DLQ counter on the panel; manual review |
+| Sensor parser | A sensor log line is malformed or incomplete (not JSON, no source IP, no valid timestamp) | The parser returns `None` | The line is skipped, the agent keeps tailing, no event is published | Fix the parser or the honeypot; the original line stays in the sensor's own log |
 | Clock skew | Sensor clock ahead | `timestamp` > receive time + 60 s | Event rejected, sensor warning | Sensor NTP configuration |
 
 General rule: **Write first, then publish, ack last.** If a step fails no ack is sent; the message is redelivered and idempotency prevents double processing.
@@ -1435,7 +1449,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 
 | Requirement | Component(s) | ADR | Pattern | Verification |
 |---|---|---|---|---|
-| FR-01 | honeypots, sensor-agent parsers | 013 | Adapter (parser) | `tests/contract/test_parsers.py` |
+| FR-01 | honeypots, sensor-agent parsers | 013 | Adapter (parser) | `tests/contract/test_parsers.py`, `tests/contract/test_cowrie_parser.py`, `tests/contract/test_http_parser.py`, `tests/unit/test_http_honeypot.py`, `tests/unit/test_http_classify.py` |
 | FR-02 | sensor-agent `buffer.py` | 002, 016 | Publish-Subscribe | `tests/integration/test_agent_buffer.py` |
 | FR-03 | sensor-agent `heartbeat.py`, engine `registry/` | 009 | — | `tests/integration/test_registry.py` |
 | FR-04 | engine `registry/`, normalizer | 009 | — | QS-09 |
@@ -1682,3 +1696,4 @@ What was chosen and a one-sentence rationale.
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
 - [ ] Will ADR-018 (`ScoreBreakdown` fields) be accepted?
+- [ ] Plaintext password in the sensor-local log (#43): Section 20.2 masks in the sensor agent, and the HMAC key exists only there, so the log a honeypot writes (`cowrie.json`, the HTTP honeypot access log) still carries the real password. QS-11 says "no plaintext password in the database, logs or queues". Is the sensor-local log accepted as parser input (current implementation: shared volume with the agent only, never shipped), or must the honeypot mask earlier (the HMAC key would then have to exist on the honeypot as well)?
