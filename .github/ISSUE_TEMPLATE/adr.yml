@@ -1,0 +1,35 @@
+name: Architecture decision (ADR)
+description: A choice between alternatives that affects the architecture, schemas or policy.yaml
+title: "ADR-0XX: "
+labels: ["type:adr", "area:docs"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The ADR itself is written in `docs/adr/` using the Section 35 template and merged via PR
+        (lead approval through CODEOWNERS). This card tracks the discussion.
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Problem, quality-attribute pressure, constraints. Link spec sections.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives (at least two)
+      value: |
+        1. … — pros / cons
+        2. … — pros / cons
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed decision and accepted trade-off
+  - type: input
+    id: requirements
+    attributes:
+      label: Related requirements / quality scenarios
+      placeholder: "FR-xx, NFR-xx, QS-xx"

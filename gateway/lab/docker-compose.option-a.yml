@@ -1,0 +1,89 @@
+# Option A — gateway container routing. Throwaway lab for ADR-019; never merged into the main compose.
+name: gwlab-a
+
+x-lab: &lab
+  build: .
+  image: threatnet-gwlab:latest
+
+services:
+  gateway:
+    <<: *lab
+    cap_add: [NET_ADMIN]            # iptables + ipset in its own network namespace
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    environment:
+      ATTACKER_SUBNET: 172.30.0.0/24
+      DMZ_SUBNET: 172.31.0.0/24
+      MGMT_SUBNET: 172.29.0.0/24
+      RECEIVER_ENABLED: "1"
+      RECEIVER_BIND_IP: 172.29.0.2
+    command: /lab/gateway-entrypoint.sh
+    networks:
+      attacker_net: { ipv4_address: 172.30.0.2 }
+      dmz_net: { ipv4_address: 172.31.0.2 }
+      mgmt_net: { ipv4_address: 172.29.0.2 }
+
+  # Honeypot stand-in. No capabilities (T-09).
+  target:
+    <<: *lab
+    environment: { STUB_NAME: target }
+    command: python /lab/stub.py
+    networks:
+      dmz_net: { ipv4_address: 172.31.0.10 }
+
+  # One-shot helper in the target's network namespace: adds the return route, then exits.
+  target-route-init:
+    <<: *lab
+    network_mode: service:target
+    cap_add: [NET_ADMIN]            # only this short-lived helper, not the honeypot
+    command: ip route replace 172.30.0.0/24 via 172.31.0.2
+    restart: "no"
+    depends_on: [target, gateway]
+
+  attacker:
+    <<: *lab
+    cap_add: [NET_ADMIN]            # ip route via the gateway (spec Section 9)
+    command: sh -c "ip route add 172.31.0.0/24 via 172.30.0.2 && ip route add 172.29.0.0/24 via 172.30.0.2 && exec sleep infinity"
+    depends_on: [gateway]
+    networks:
+      attacker_net: { ipv4_address: 172.30.0.15 }
+
+  # Control: a second attacker that is never blocked.
+  attacker2:
+    <<: *lab
+    cap_add: [NET_ADMIN]
+    command: sh -c "ip route add 172.31.0.0/24 via 172.30.0.2 && exec sleep infinity"
+    depends_on: [gateway]
+    networks:
+      attacker_net: { ipv4_address: 172.30.0.16 }
+
+  # Stand-in for a management-plane service (broker / database).
+  mgmt-stub:
+    <<: *lab
+    environment: { STUB_NAME: mgmt-stub }
+    command: python /lab/stub.py
+    networks:
+      mgmt_net: { ipv4_address: 172.29.0.10 }
+
+  # Mechanism (a): action-agent stand-in sharing the gateway network namespace.
+  agent-sharedns:
+    <<: *lab
+    network_mode: service:gateway
+    cap_add: [NET_ADMIN]            # needed to modify ipset in the shared namespace
+    command: sleep infinity
+    depends_on: [gateway]
+
+  # Mechanism (b): action-agent stand-in on mgmt_net only, no capabilities.
+  agent-mgmt:
+    <<: *lab
+    command: sleep infinity
+    networks:
+      mgmt_net: { ipv4_address: 172.29.0.20 }
+
+networks:
+  attacker_net:
+    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
+  dmz_net:
+    ipam: { config: [{ subnet: 172.31.0.0/24 }] }
+  mgmt_net:
+    ipam: { config: [{ subnet: 172.29.0.0/24 }] }

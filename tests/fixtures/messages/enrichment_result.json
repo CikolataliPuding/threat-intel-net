@@ -1,0 +1,10 @@
+{
+  "ip": "203.0.113.7",
+  "providers": {
+    "abuseipdb": { "status": "ok", "abuse_confidence": 92, "total_reports": 311, "country": "XX", "usage_type": "Data Center/Web Hosting/Transit", "cached": true },
+    "virustotal": { "status": "skipped", "reason": "tiered_policy" },
+    "geoip": { "status": "ok", "country": "XX", "asn": 64500 }
+  },
+  "internal": { "first_seen": "2026-10-05T03:10:02Z", "events_10m": 47, "distinct_sensors_10m": 2, "previous_blocks": 1 },
+  "completeness": "partial"
+}

@@ -1,0 +1,55 @@
+name: auto-assign
+
+# Assigns issues to the owner of their role (mapping: .github/roles.yml, logic:
+# .github/scripts/assign-by-role.js).
+#   - New / edited / relabelled issues: handled automatically.
+#   - Existing issues: Actions > auto-assign > "Run workflow" (try dry run first).
+on:
+  issues:
+    types: [opened, edited, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print what would change"
+        type: boolean
+        default: true
+      reassign:
+        description: "Also replace existing assignees (use after changing roles.yml)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: auto-assign-${{ github.event.issue.number || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  assign:
+    # Changes made by this workflow (GITHUB_TOKEN) do not trigger it again, so no loop.
+    if: github.event_name == 'workflow_dispatch' || !github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - name: Read roles.yml
+        id: roles
+        # yq is preinstalled on GitHub-hosted Ubuntu runners
+        run: echo "json=$(yq -o=json -I=0 .github/roles.yml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/github-script@v7
+        env:
+          ROLES_JSON: ${{ steps.roles.outputs.json }}
+          DRY_RUN: ${{ inputs.dry_run }}      # empty on issue events
+          REASSIGN: ${{ inputs.reassign }}
+        with:
+          script: |
+            const { run } = require('./.github/scripts/assign-by-role.js');
+            await run({
+              github, context, core,
+              config: JSON.parse(process.env.ROLES_JSON),
+              dryRun: process.env.DRY_RUN === 'true',
+              reassign: process.env.REASSIGN === 'true',
+            });
