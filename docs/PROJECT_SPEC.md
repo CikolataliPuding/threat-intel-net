@@ -14,6 +14,7 @@
 | 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
 | 2.4 | 2026-10-05 | Section 33 five-person team: Role 5 (honeypots, their parsers, `auth_log`, security tests); ADR-013 owner Role 5 |
 | 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
+| 2.6 | 2026-10-17 | Section 7.1–7.2 link to the rendered C4 diagrams (`docs/uml/c4-context-and-containers.md`) |
 
 ### How to read this document
 
@@ -273,6 +274,8 @@ U9 --> FW
 ## 7. Architectural Views (C4 and 4+1)
 
 ### 7.1 C4 Level 1 — System Context
+
+> Rendered C4 Level 1 and Level 2 diagrams with element catalogues: [`docs/uml/c4-context-and-containers.md`](/docs/uml/c4-context-and-containers.md). The sketches below are the summary; the linked file is kept in sync with Sections 7, 9 and 11.
 
 ```mermaid
 flowchart TB
