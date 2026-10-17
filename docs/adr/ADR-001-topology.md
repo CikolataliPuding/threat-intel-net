@@ -88,7 +88,9 @@ distributing the analysis:
 - Positive:
   - Cross-sensor correlation and a consistent, explainable score for every IP (FR-08, NFR-08).
   - A compromised or fake sensor can at most push an IP into the approval queue; it cannot block
-    (T-01, T-02, NFR-09). Honeypots hold no API keys and no firewall rights (T-09, T-10).
+    (T-01, T-02, NFR-09). The one exception is an IP that was blocked before, where the
+    repeat-offender bonus lets one sensor reach the threshold (ADR-004). Honeypots hold no API
+    keys and no firewall rights (T-09, T-10).
   - One quota, one cache, one rate limiter for external intelligence (ADR-006).
   - One policy version and one audit chain for every decision (Section 17.3, ADR-014).
   - Adding a sensor needs credentials and a container, not a change to any other component
