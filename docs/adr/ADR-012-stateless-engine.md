@@ -104,6 +104,11 @@ only after the first one is healthy again, so one instance is always consuming.
     and every decision records the `policy_version` it used.
   - **Network cost per state access.** Every window update, cache lookup and token read is a
     round trip to Redis instead of a memory access; it must stay inside the NFR-01 budget.
+  - **Open points (#104).** The specification does not yet define how two instances avoid a
+    decision race on the same IP (Section 13.4, steps 4–5), whether a sliding-window update is
+    idempotent on redelivery (Section 13.1, step 7), or which instance runs the periodic jobs
+    (Sections 12.3, 13.4). These are left to the team lead's decision in #104; this ADR does not
+    define a mechanism for them.
 - Affected quality attributes: availability during change (+, NFR-06), fault tolerance
   (+, NFR-02), capacity (+, NFR-12), performance (−, network round trips for state),
   availability (−, shared single-instance Redis and PostgreSQL), simplicity (−, two services and a
