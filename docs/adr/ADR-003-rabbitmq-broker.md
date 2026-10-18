@@ -44,9 +44,10 @@ broker to do:
    partition count; heavy operational cost for a single-machine prototype (Section 6: Docker
    Compose, whole system on one machine).
 2. **MQTT** — pros: lightweight and suited to IoT/edge producers such as sensor agents. Cons:
-   durable queues, competing consumers and fine-grained (per-topic, per-user) authorization are
-   not provided by the protocol itself and depend on the chosen broker product, so Sections 11
-   and 12.2 would be tied to broker-specific extensions.
+   the protocol has no application-controlled "ack after the database write" (QoS
+   acknowledgements confirm delivery, not processing), competing consumers exist only as MQTT 5
+   shared subscriptions, and durable queue limits and per-user topic authorization depend on the
+   chosen broker product, so Sections 11 and 12.2 would be tied to broker-specific extensions.
 3. **RabbitMQ** — durable queues, per-message manual ack with redelivery, topic and fanout
    exchanges, per-user topic authorization, `user_id` verification, `x-max-length` with
    `reject-publish`, publisher confirms and `amqps` are the mechanisms Sections 11 and 12.2 are
@@ -70,7 +71,7 @@ routing and authorization mechanism required by Sections 11 and 12.2 directly.
 - Negative / accepted trade-off:
   - No replay of the message stream: an acked message leaves the queue (Section 11), so
     re-processing history must start from the `events` table (Section 15). This is unrelated to
-    the replay demo mode of FR-18, which publishes new synthetic events.
+    the replay demo mode of FR-18 (`attack-sim`).
   - Single node in the prototype: a broker upgrade requires downtime (Sections 18.1, 18.5); while
     the broker is unreachable sensor agents buffer on local disk, which covers only short outages
     (Sections 18.5, 21).
