@@ -20,8 +20,8 @@ constrained by:
   quarantined sensor never lead to a block decision. T-01 (a fake sensor injects fake events) and
   T-12 (a sensor impersonates another sensor) target the broker and the registry; T-02 (a
   compromised real sensor gets a legitimate IP blocked) is rated a medium, accepted risk
-  (Section 19). Getting legitimate IPs blocked is the attacker's most attractive goal against
-  this system (Section 19).
+  (Section 19). Getting legitimate IPs blocked (self-inflicted denial of service) is an attractive
+  goal for an attacker (Section 19).
 - **Zone is a security property.** The sensor zone decides between score-based blocking and a
   score-independent `ALERT` (Section 9.1, ADR-010). It must come from the registry, not from the
   sensor's own claim (Section 9.1; Section 34, Rule 14); the heartbeat's `declared_zone` is only a
