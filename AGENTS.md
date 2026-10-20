@@ -14,6 +14,8 @@
 | 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
 | 2.4 | 2026-10-05 | Section 33 five-person team: Role 5 (honeypots, their parsers, `auth_log`, security tests); ADR-013 owner Role 5 |
 | 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
+| 2.6 | 2026-10-17 | Section 7.1–7.2 link to the rendered C4 diagrams (`docs/uml/c4-context-and-containers.md`) |
+| 2.7 | 2026-10-18 | Two engine instances (#104): per-IP row lock in the decision step (13.4), idempotent sliding windows (13.1), single-runner periodic jobs (12.3, 13.4, 20.3), write-through sensor status cache (12.3), conditional `block_count` (14) |
 
 ### How to read this document
 
@@ -273,6 +275,8 @@ U9 --> FW
 ## 7. Architectural Views (C4 and 4+1)
 
 ### 7.1 C4 Level 1 — System Context
+
+> Rendered C4 Level 1 and Level 2 diagrams with element catalogues: [`docs/uml/c4-context-and-containers.md`](/docs/uml/c4-context-and-containers.md). The sketches below are the summary; the linked file is kept in sync with Sections 7, 9 and 11.
 
 ```mermaid
 flowchart TB
@@ -621,9 +625,11 @@ Every 30 s with routing key `sensor.heartbeat.<sensor_id>` (schema: Section 10.6
 1. Unknown `sensor_id` → insert into the `sensors` table as `QUARANTINED`, publish a notification to the panel.
 2. Known sensor whose metadata (`sensor_type`, `zone`, major version of `agent_version`) differs from the registry → move to `QUARANTINED`, alert.
 3. Otherwise update `last_heartbeat_at`; if `OFFLINE`, return it to `ACTIVE`.
-4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert.
+4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert. Runs as a periodic job (below).
 
-The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event.
+The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event. The cache is **write-through**: whoever changes a sensor's status (the registry on a heartbeat, the panel on approve / reject / disable / enable) writes the database first and then overwrites the cache entry; if the cache write fails it deletes the entry. A status change therefore takes effect on the next event, not after the TTL; the TTL only bounds staleness if both the write and the delete fail.
+
+**Periodic jobs with two engine instances (ADR-012).** Every periodic job (the `OFFLINE` check above, the approval timeout in Section 13.4, the retention cleanup in Section 20.3) runs on both instances but does work on only one per run: it first calls `pg_try_advisory_lock(<job key>)` and skips the run if another instance holds the lock. PostgreSQL rather than Redis holds the lock, so the jobs still run in Redis degraded mode, and the lock is released automatically if the holder's connection dies. Every transition a job makes is a conditional update (`UPDATE … WHERE state = <expected> … RETURNING`), and audit rows and alerts are written only for the rows actually returned, so even an accidental double run produces each transition once.
 
 ### 12.4 Trade-off
 
@@ -652,8 +658,9 @@ class Filter(Protocol):
 5. Whitelist check (set in Redis + CIDR list) → `is_whitelisted`.
 6. Write `received_at`. Take `sensor_zone` and `sensor_status` from the sensor registry (cached in Redis, Section 12). If `user_id` ≠ `sensor_id`, reject the event and raise a security alert. Take `source_confidence` from the policy (`scoring.source_confidence`); 0 if the sensor is `QUARANTINED` or `DISABLED`.
 7. Update the Redis sliding window counters:
-   - `win:events:{ip}` → sorted set, events in the last 10 minutes
-   - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes
+   - `win:events:{ip}` → sorted set, events in the last 10 minutes; member = `event_id`, score = event timestamp
+   - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes; member = `sensor_id`, score = latest event timestamp
+   Using `event_id` / `sensor_id` as the member makes the update idempotent: an event redelivered after a crash between this step and the database write is added again with the same member and is not counted twice (Section 11, Rule 7).
 
 ### 13.2 Enrichment
 
@@ -791,6 +798,8 @@ Order matters:
 
 Thresholds, weights, zone rules and TTLs are not hard-coded; they live in `policy.yaml` (Section 17.2).
 
+**Concurrency between the two engine instances (ADR-012).** Steps 4–8 and the persistence of the decision (Section 13.5) run in **one database transaction that holds a row lock on the IP's indicator** (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE` on `indicators.ip`). If two events of the same IP are processed at the same time on different instances, the second waits for the first to commit and then sees its result, so rules 4 and 5 ("active block exists", "pending approval exists") hold and at most one decision is produced. The lock is per IP and held only for the decision and its write, so different IPs are processed in parallel.
+
 ### 13.5 Persistence and publishing
 
 The decision (with `policy_version` and `triggering_event_id`) + breakdown + enrichment are written to PostgreSQL in a single transaction, then published to the `decisions` exchange; for `AUTO_BLOCK` a `BlockCommand` is sent to the `actions` queue. **Write first, then publish, ack last.**
@@ -802,7 +811,7 @@ The decision (with `policy_version` and `triggering_event_id`) + breakdown + enr
 - Consumes the `actions` queue; turns the command into a **Command** object (`BlockCommand.execute()`, `BlockCommand.undo()`).
 - Works behind the `FirewallAdapter` interface: `IpsetFirewallAdapter` (real), `DryRunFirewallAdapter` (test).
 - **Defense in depth:** Checks the whitelist *again* before applying. Even if the engine has a bug, a whitelisted IP is not blocked.
-- Commands are idempotent (`ipset add ... -exist`).
+- Commands are idempotent (`ipset add ... -exist`). `indicators.block_count` is incremented only by a conditional update that succeeds when the indicator was not already `BLOCKED` with an unexpired block, so a duplicate or concurrent `BLOCK` for the same IP does not escalate the next TTL early (ADR-005).
 - Writes the result (`executed`, `failed`, `skipped_whitelisted`) to the `actions` table and the audit log.
 - The TTL is handled by the `ipset` timeout; the agent also periodically moves expired blocks to `EXPIRED` (for panel consistency).
 - If the `ipset` command fails: 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED` and an alert (Section 21).
@@ -1090,7 +1099,7 @@ Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this pas
 | Indicators with no activity for 90 days | 90 days | Last IP octet masked |
 | Redis cache | TTLs in Section 17.2 | Deleted automatically |
 
-The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock).
+The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock; see "Periodic jobs" in Section 12.3).
 
 ### 20.4 Access and Transfer
 

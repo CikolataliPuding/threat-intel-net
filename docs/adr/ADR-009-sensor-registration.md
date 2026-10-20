@@ -125,13 +125,14 @@ sensor status is read directly from the database (Section 21, degraded mode).
   - Events received before approval are not re-scored retroactively (Section 12.4, a simplicity
     choice).
   - Approval is a manual step; adding many sensors at once (QS-04) means one approval per sensor.
-  - Status changes reach the engine through the `sensor:{id}:status` cache with a TTL of 60 s
-    (Section 12.3); the specification defines no invalidation of that entry, so an approval,
-    disable or quarantine may take effect only after the cached value expires.
+  - Status changes reach the engine through the `sensor:{id}:status` cache. Decided in #104
+    (spec 2.7): the cache is write-through, so an approval, disable or quarantine takes effect on
+    the next event; the 60 s TTL only bounds staleness if both the cache write and the delete
+    fail.
   - Quarantine does not protect against a sensor that is compromised after approval; T-02 stays a
     medium, accepted risk, mitigated by other means (Section 19).
-  - Which of the two engine instances (ADR-012) runs the periodic `OFFLINE` check is not defined
-    yet; see #104.
+  - The periodic `OFFLINE` check runs on one engine instance per run (PostgreSQL advisory lock,
+    conditional updates; Section 12.3, decided in #104).
 - Affected quality attributes: security (+, NFR-09), modifiability (+, NFR-04), availability
   during change (+, NFR-06), observability (+, sensor health), onboarding speed (−, manual
   approval), consistency (−, status cache delay).
