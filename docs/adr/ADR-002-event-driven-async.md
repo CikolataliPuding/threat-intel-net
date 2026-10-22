@@ -1,6 +1,6 @@
 # ADR-002: Event-driven asynchronous communication between components
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-13
 - **Decision owner:** Infrastructure and sensors (Role 2)
 - **Related requirements:** FR-02, NFR-01, NFR-02, NFR-04, NFR-06, NFR-12
@@ -90,7 +90,7 @@ delivery rules that every producer and consumer follows (Section 11):
   (+, NFR-06), capacity (+, NFR-12), scalability (+, NFR-04), performance (−, an extra hop on
   the detection→block path, bounded by NFR-01), operational complexity (−, one more component to
   run and secure).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: QS-01 shows that broker hops push detection→block time
   past the NFR-01 limits; or QS-02, QS-06 or QS-12 measure event loss that cannot be attributed
   to configuration (queue length, buffer size, ADR-016).

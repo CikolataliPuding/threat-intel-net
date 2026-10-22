@@ -1,6 +1,6 @@
 # ADR-001: Distributed sensors + centralized analysis topology
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-09-22 (draft), revised 2026-10-17
 - **Decision owner:** Team lead (Role 1)
 - **Related requirements:** FR-01, FR-06, FR-08, FR-09, FR-13, NFR-02, NFR-04, NFR-09, NFR-10;
@@ -108,7 +108,7 @@ distributing the analysis:
     (Section 3) would need Alternative 3 or a federation layer.
 - Affected quality attributes: correctness (+), security/integrity (+), traceability (+),
   simplicity (+), availability (−, mitigated by ADR-002/012/016), performance (−, one hop).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: sensors spread across many organizations or sites
   (MSSP); QS-01 shows the central hop breaks NFR-01; or QS-12 shows two engine instances cannot
   keep up with the design load.

@@ -1,6 +1,6 @@
 # ADR-012: Stateless engine, two instances, competing consumers
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-18
 - **Decision owner:** Infrastructure and sensors (Role 2)
 - **Related requirements:** NFR-02, NFR-06, NFR-12
@@ -114,7 +114,7 @@ only after the first one is healthy again, so one instance is always consuming.
   (+, NFR-02), capacity (+, NFR-12), performance (−, network round trips for state),
   availability (−, shared single-instance Redis and PostgreSQL), simplicity (−, two services and a
   rollout procedure).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: QS-06 measures a processing interruption (a gap in the
   `threatnet_pipeline_stage_seconds` series) during `make engine-rollout`; or an inconsistency
   caused by concurrent access of the two instances to shared state is observed.

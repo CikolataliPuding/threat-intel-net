@@ -1,6 +1,6 @@
 # ADR-003: RabbitMQ as message broker
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-18
 - **Decision owner:** Infrastructure and sensors (Role 2)
 - **Related requirements:** NFR-01, NFR-12
@@ -81,6 +81,6 @@ routing and authorization mechanism required by Sections 11 and 12.2 directly.
   fault tolerance (+, redelivery of unacked messages), capacity (+, queue buffers the peak, to be
   confirmed by QS-12), availability (−, single broker instance), modifiability of the data path
   (−, no stream replay).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: QS-12 measures event loss or a bottleneck caused by the
   queue; or replay of the message stream becomes a real requirement.

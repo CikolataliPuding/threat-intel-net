@@ -87,7 +87,7 @@ class ScoreBreakdown(Base):
     spread: Score
     weights_used: dict[str, float]
     source_confidence: float = Field(ge=0.0, le=1.0)
-    # repeat_offender_bonus and total: ADR-018 (Proposed)
+    # repeat_offender_bonus and total: ADR-018 (accepted); total always equals Decision.score
     repeat_offender_bonus: int = Field(default=0, ge=0)
     total: Score
 
@@ -104,6 +104,15 @@ class Decision(Base):
     triggering_event_id: UUID
     reason: str
     created_at: datetime  # = decided_at for latency measurement (Section 22.3)
+
+    @model_validator(mode="after")
+    def _score_matches_breakdown(self) -> Decision:
+        # ADR-018: the stored breakdown must explain the stored score.
+        if self.breakdown.total != self.score:
+            raise ValueError(
+                f"breakdown.total ({self.breakdown.total}) must equal score ({self.score})"
+            )
+        return self
 
 
 class BlockCommand(Base):

@@ -16,6 +16,7 @@
 | 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
 | 2.6 | 2026-10-17 | Section 7.1–7.2 link to the rendered C4 diagrams (`docs/uml/c4-context-and-containers.md`) |
 | 2.7 | 2026-10-18 | Two engine instances (#104): per-IP row lock in the decision step (13.4), idempotent sliding windows (13.1), single-runner periodic jobs (12.3, 13.4, 20.3), write-through sensor status cache (12.3), conditional `block_count` (14) |
+| 2.8 | 2026-10-22 | ADR-018 accepted: Section 10.4 breakdown has `repeat_offender_bonus` and `total`, example corrected (89); Section 36: thresholds and ADR-018 closed; Section 35.1 adds ADR-018 |
 
 ### How to read this document
 
@@ -531,8 +532,8 @@ Cowrie mapping:
 {
   "decision_id": "…uuid…",
   "ip": "203.0.113.7",
-  "score": 86,
-  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0 },
+  "score": 89,
+  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0, "repeat_offender_bonus": 10, "total": 89 },
   "outcome": "AUTO_BLOCK",        // "AUTO_BLOCK" | "PENDING_APPROVAL" | "ALERT" | "MONITOR"
   "policy_version": 7,
   "triggering_event_id": "b1c7e3a0-…",
@@ -542,6 +543,8 @@ Cowrie mapping:
   "created_at": "…"
 }
 ```
+
+`breakdown` holds every input of the Section 13.3 formula, so the score can be recomputed from it: `0.40×80 + 0.35×92 + 0.25×60 = 79.2`, plus the repeat-offender bonus `10` → `89.2`, × `source_confidence 1.0` → `89`. `total` always equals `score`; the schema rejects a decision where they differ (ADR-018).
 
 ### 10.5 BlockCommand (`actions` queue → action-agent)
 
@@ -1673,6 +1676,7 @@ What was chosen and a one-sentence rationale.
 | ADR-015 | Panel frontend technology | React, HTMX | Role 4 |
 | ADR-016 | Queue length limit + `reject-publish` + agent buffer | Unbounded queue, `drop-head` | Role 2 |
 | ADR-017 | Source-based confidence factor (`source_confidence`) | Equal weight for all sensors, processing the secondary sensor in a separate pipeline | Role 1 |
+| ADR-018 | `total` and `repeat_offender_bonus` in the score breakdown | Recompute in the panel, free-form explanation steps | Role 1 |
 | ADR-019 | Gateway container routing with ipset enforcement | Host DOCKER-USER chain | Role 2 |
 
 ---
@@ -1681,7 +1685,7 @@ What was chosen and a one-sentence rationale.
 
 - [ ] Frontend: React or HTMX? (ADR-015)
 - [x] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week) **Decided (#6):** gateway container, ADR-019 (Proposed until re-run on Linux/macOS).
-- [ ] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated.
+- [x] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated. **Decided (ADR-004, accepted):** keep 80/50, derived from what the score can reach; re-evaluate once after QS-01/QS-03 (week 11).
 - [ ] Source of the public malicious IP list for replay demo mode.
 - [ ] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout.
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
@@ -1690,4 +1694,4 @@ What was chosen and a one-sentence rationale.
 - [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)?
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
-- [ ] Will ADR-018 (`ScoreBreakdown` fields) be accepted?
+- [x] Will ADR-018 (`ScoreBreakdown` fields) be accepted? **Decided:** accepted 2026-10-22; `total == score` enforced in the schema.

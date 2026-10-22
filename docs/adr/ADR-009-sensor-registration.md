@@ -1,6 +1,6 @@
 # ADR-009: Sensors self-register and start in quarantine
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-18
 - **Decision owner:** Infrastructure and sensors (Role 2)
 - **Related requirements:** FR-03, FR-04, FR-17, NFR-04, NFR-09
@@ -136,6 +136,6 @@ sensor status is read directly from the database (Section 21, degraded mode).
 - Affected quality attributes: security (+, NFR-09), modifiability (+, NFR-04), availability
   during change (+, NFR-06), observability (+, sensor health), onboarding speed (−, manual
   approval), consistency (−, status cache delay).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: QS-09 measures that a fake or quarantined sensor
   influenced a decision; or QS-04 shows that the approval step makes adding sensors impractical.

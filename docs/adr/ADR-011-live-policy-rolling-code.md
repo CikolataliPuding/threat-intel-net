@@ -1,6 +1,6 @@
 # ADR-011: Policy is hot-reloaded, code is rolled out
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-17
 - **Decision owner:** Team lead (Role 1)
 - **Related requirements:** FR-15, NFR-06, NFR-08; Section 17.3, Section 18; Rule 18 (Section 34)
@@ -90,7 +90,7 @@ unacked for the other instance; idempotency prevents double processing (Rule 7).
   - Broker, database and Redis upgrades still need downtime (Section 18.5).
 - Affected quality attributes: availability during change (+, NFR-06), modifiability (+),
   traceability (+), security (+, no runtime code loading), simplicity (−, two mechanisms).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: per-customer policies (the MSSP scenario) need a
   configuration service instead of one file, or QS-06 shows the polling interval or the version skew
   causing wrong decisions.
