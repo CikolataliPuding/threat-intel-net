@@ -126,3 +126,11 @@ block is a reversible, bounded action; an analyst can lift it with one click (FR
   reaching `AUTO_BLOCK`, or the approval queue regularly holds more cases than analysts clear in a
   shift; or the scoring weights change (ADR-017, `weighted_v1` replaced), which invalidates the
   table above.
+
+## Amendment 2026-10-23 (spec 2.10)
+Found while implementing the rules: with the rules as first written, every further event of an IP
+that is already `PENDING_APPROVAL` produced a new `PENDING_APPROVAL` decision, so the approval
+queue would hold many entries for one IP. Rule 5 now reads: a pending approval is escalated to
+`AUTO_BLOCK` when the score reaches the threshold; otherwise no new decision is produced and only
+the score is updated. The thresholds and the guarantees in the table above are unchanged.
+Decided by the team lead.

@@ -2,9 +2,11 @@
 
 1 whitelisted -> MONITOR
 2 source_confidence == 0 (quarantined/disabled sensor) -> MONITOR
-3 zone rule `alert` (internal) -> ALERT, whatever the score
+3 zone rule `alert` (internal) -> ALERT, whatever the score; if an alert for this IP is still
+  open (ALERTED), no new decision, only the score is updated
 4 active block exists -> no new decision, only the score is updated
-5 PENDING_APPROVAL and score >= auto_block_threshold -> escalate to AUTO_BLOCK
+5 PENDING_APPROVAL and score >= auto_block_threshold -> escalate to AUTO_BLOCK;
+  PENDING_APPROVAL and score below it -> no new decision, only the score is updated
 6 score >= auto_block_threshold -> AUTO_BLOCK
 7 approval_threshold <= score -> PENDING_APPROVAL
 8 otherwise -> MONITOR
@@ -52,7 +54,8 @@ def evaluate(
     indicator: IndicatorSnapshot | None,
     now: datetime,
 ) -> tuple[Outcome, str] | None:
-    """The rule that applies, as (outcome, reason); None = no new decision (rule 4)."""
+    """The rule that applies, as (outcome, reason); None = no new decision, only the score is
+    updated (an open alert, an active block, or a pending approval that is not escalated)."""
     decision = policy.decision
     score = breakdown.total
     if whitelisted:
@@ -60,12 +63,15 @@ def evaluate(
     if breakdown.source_confidence == 0:
         return Outcome.MONITOR, "sensor_not_active"
     if decision.zone_rules.get(zone, SCORE_BASED) == ALERT_RULE:
+        if indicator is not None and indicator.state == IndicatorState.ALERTED:
+            return None  # the open alert already has the analyst's attention (spec 2.10)
         return Outcome.ALERT, f"{zone}_zone"
     if has_active_block(indicator, now):
         return None
     auto, approval = decision.auto_block_threshold, decision.approval_threshold
-    pending = indicator is not None and indicator.state == IndicatorState.PENDING_APPROVAL
-    if pending and score >= auto:
+    if indicator is not None and indicator.state == IndicatorState.PENDING_APPROVAL:
+        if score < auto:
+            return None  # one entry per IP in the approval queue (spec 2.10)
         return Outcome.AUTO_BLOCK, f"pending_escalated:score>={auto}"
     if score >= auto:
         return Outcome.AUTO_BLOCK, f"score>={auto}"
@@ -93,7 +99,7 @@ class DecisionMaker:
             now=now,
         )
         if result is None:
-            ctx.notes.append("active_block: score updated, no new decision")
+            ctx.notes.append("no new decision: score updated only")
             return ctx
         outcome, reason = result
         previous_blocks = ctx.indicator.block_count if ctx.indicator else 0

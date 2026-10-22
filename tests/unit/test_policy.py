@@ -128,6 +128,30 @@ def test_rule_5_pending_approval_escalates() -> None:
     assert result == (Outcome.AUTO_BLOCK, "pending_escalated:score>=80")
 
 
+# --- One open item per IP (spec 2.10) ----------------------------------------------------
+
+
+def test_pending_approval_below_the_threshold_produces_no_new_decision() -> None:
+    pending = IndicatorSnapshot(IndicatorState.PENDING_APPROVAL)
+    assert outcome(65, indicator=pending) is None
+    assert outcome(79, indicator=pending) is None
+
+
+def test_open_internal_alert_produces_no_new_alert() -> None:
+    open_alert = IndicatorSnapshot(IndicatorState.ALERTED)
+    assert outcome(90, zone="internal", indicator=open_alert) is None
+
+
+def test_closed_alert_allows_a_new_alert() -> None:
+    closed = IndicatorSnapshot(IndicatorState.MONITORING)  # the analyst closed it (Section 24.3)
+    assert outcome(10, zone="internal", indicator=closed) == Outcome.ALERT
+
+
+def test_whitelist_still_wins_over_an_open_item() -> None:
+    pending = IndicatorSnapshot(IndicatorState.PENDING_APPROVAL)
+    assert outcome(95, whitelisted=True, indicator=pending) == Outcome.MONITOR
+
+
 # --- TTL (ADR-005) -----------------------------------------------------------------------
 
 

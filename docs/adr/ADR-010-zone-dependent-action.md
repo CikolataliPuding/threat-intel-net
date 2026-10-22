@@ -95,3 +95,10 @@ score that is structurally too low or to block at a firewall the attacker does n
 - Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: isolation (FR-20) comes into scope, or a deployment adds
   zones whose traffic does cross the perimeter gateway (then those zones can be `score_based`).
+
+## Amendment 2026-10-23 (spec 2.10)
+Found while implementing the rules: as first written, every event from an internal source raised a
+new `ALERT`, so an insider running fifty commands would raise fifty alerts. While an alert for the
+IP is still open (`ALERTED`, not yet closed by the analyst), further events produce no new
+decision and only update the score; once the analyst closes it (`MONITORING`), the next contact
+raises a new alert. Decided by the team lead.

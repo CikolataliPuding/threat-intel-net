@@ -18,6 +18,7 @@
 | 2.7 | 2026-10-18 | Two engine instances (#104): per-IP row lock in the decision step (13.4), idempotent sliding windows (13.1), single-runner periodic jobs (12.3, 13.4, 20.3), write-through sensor status cache (12.3), conditional `block_count` (14) |
 | 2.8 | 2026-10-22 | ADR-018 accepted: Section 10.4 breakdown has `repeat_offender_bonus` and `total`, example corrected (89); Section 36: thresholds and ADR-018 closed; Section 35.1 adds ADR-018 |
 | 2.9 | 2026-10-23 | Engine core: Section 17.2 `normalization.max_clock_skew_seconds`; policy validated by `PolicyConfig` in `shared/schemas.py`; Section 28 unit test for policy loading |
+| 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
 
 ### How to read this document
 
@@ -791,9 +792,11 @@ Order matters:
 
 1. `is_whitelisted` → always `MONITOR` (whatever the score). Reason `whitelisted`.
 2. `source_confidence == 0` (quarantined/disabled sensor) → `MONITOR`. Reason `sensor_not_active`.
-3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`.
+3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`. If an alert for this IP is still open (`ALERTED`, not yet closed by the analyst) → no new decision, only update the score.
 4. If an active block already exists → do not produce a new decision, only update the score.
-5. If a `PENDING_APPROVAL` already exists and the score has risen to ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`.
+5. If a `PENDING_APPROVAL` already exists: score ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`; otherwise → no new decision, only update the score.
+
+Rules 3–5 keep **one open item per IP**: an insider who runs fifty commands raises one alert, and an IP that keeps probing stays one entry in the approval queue, with its score kept up to date.
 6. Score ≥ `auto_block_threshold` (80) → `AUTO_BLOCK`
 7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`)
 8. Score < 50 → `MONITOR`
