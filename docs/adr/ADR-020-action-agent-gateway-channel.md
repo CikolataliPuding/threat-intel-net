@@ -1,11 +1,9 @@
 # ADR-020: Command channel between the action agent and the gateway
 
 - **Status:** Proposed
-- **Date:** 2026-10-05
+- **Date:** 2026-10-05 (updated 2026-10-23 with the Role 2 review of #96)
 - **Decision owner:** Enrichment, data and security (Role 3), with Infrastructure (Role 2)
 - **Related requirements:** FR-10, FR-11, NFR-01, NFR-03; threats T-06, T-09, T-11; ADR-005, ADR-019
-
-> **Numbering:** 020 is a proposal, following ADR-019; the team lead is asked to confirm it.
 
 ## Context
 ADR-019 places enforcement in a gateway container (`ipset` + `iptables`) and explicitly leaves
@@ -39,24 +37,47 @@ The agent also needs to know when the gateway has restarted, because the set is 
 ## Decision
 Alternative 2: the action agent calls a minimal HTTP receiver in the gateway over `mgmt_net`.
 
-Protocol (JSON, `Authorization: Bearer <GATEWAY_TOKEN>` on every request):
+Protocol (JSON). `/block` and `/unblock` require `Authorization: Bearer <GATEWAY_TOKEN>`;
+`/health` is unauthenticated (see Rules):
 
 | Request | Gateway runs | Answer |
 |---|---|---|
-| `POST /block {"ip", "ttl_seconds"}` | `ipset add threatnet_block <ip> timeout <ttl> -exist` | `200 {"rc": 0}` or `500` |
-| `POST /unblock {"ip"}` | `ipset del threatnet_block <ip> -exist` | `200 {"rc": 0}` or `500` |
-| `GET /health` | — | `200 {"boot_id": "<uuid per container start>", "rules_loaded": true}` |
+| `POST /block {"ip", "ttl_seconds"}` | `ipset add threatnet_block <ip> timeout <ttl> -exist` | `200 {"rc": 0}` · `400` · `401` · `503` · `500` |
+| `POST /unblock {"ip"}` | `ipset del threatnet_block <ip> -exist` | `200 {"rc": 0}` · `400` · `401` · `503` · `500` |
+| `GET /health` | checks the set and the DROP rule | `200 {"boot_id": "<uuid per container start>", "rules_loaded": true}` · `503 {"boot_id": "…", "rules_loaded": false}` |
+
+Answer codes:
+
+| Code | Meaning | Agent behaviour |
+|---|---|---|
+| `200` | Command applied | Done |
+| `400` | Invalid input: bad IP, bad TTL, malformed JSON | No retry (deterministic); `failed` at once |
+| `401` | Missing or wrong token | No retry; `failed` at once (configuration error) |
+| `503` | `rules_loaded` is false (starting or rules lost) | Retry |
+| `500` | `ipset` returned an error | Retry |
+| transport error / timeout | Receiver unreachable | Retry |
 
 Rules:
 - The receiver binds to its `mgmt_net` address only; `FORWARD` policy DROP keeps it unreachable
   from `attacker_net` (observed in ADR-019).
 - The receiver parses the IP with `ipaddress` and builds the command as an argument list (no
-  shell). A missing or wrong token → `401`, logged without the token.
-- `boot_id` changes on every gateway start; `rules_loaded` is false until the set and the DROP
-  rule exist. The gateway healthcheck uses the same endpoint (ADR-019 startup race).
-- The agent (`IpsetFirewallAdapter`) treats any non-200 or transport error as a failure → three
-  retries (1, 2, 4 s) → `BLOCK_FAILED` (Section 14). It polls `/health` every
+  shell). The token is compared in constant time and never logged.
+- **TTL validation:** `ttl_seconds` must be an integer in `1..ttl.max_seconds` (`policy.yaml`).
+  A missing, zero, negative or non-integer value is rejected with `400`, never defaulted: in
+  `ipset`, `timeout 0` means a permanent entry, which FR-11 forbids.
+- **`/health` is unauthenticated.** It exposes only `boot_id` and a boolean, it is reachable
+  only from `mgmt_net`, and the container healthcheck can then call it without holding the
+  token. `boot_id` changes on every gateway start.
+- **`rules_loaded` is computed on every call** (the set exists and the DROP rule is present), not
+  set once at startup, so it turns false if the rules are lost while the container runs. The
+  gateway healthcheck uses `/health` (ADR-019 startup race); `503` keeps dependent services
+  waiting.
+- The agent (`IpsetFirewallAdapter`) retries `5xx`, `503` and transport errors three times (1, 2,
+  4 s) before `BLOCK_FAILED` (Section 14); `4xx` is not retried, because it would only turn the
+  retries into a false `BLOCK_FAILED` after 7 s. It polls `/health` every
   `GATEWAY_CHECK_INTERVAL_S` and re-applies active blocks when `boot_id` changes.
+- **Re-applied blocks carry the remaining TTL** (`expires_at − now`, ADR-005), not the original
+  one; `-exist` makes the `add` an overwrite of the timeout, which is the intended behaviour.
 - New environment variables (Section 17.1): `GATEWAY_URL` (action-agent),
   `GATEWAY_TOKEN` (action-agent and gateway), `GATEWAY_CHECK_INTERVAL_S` and
   `EXPIRY_SWEEP_INTERVAL_S` (action-agent).
@@ -70,10 +91,17 @@ Rules:
     the lab (mgmt_net is already trusted for the broker and database); mTLS is the production
     upgrade.
   - Plain HTTP on `mgmt_net` until TLS is enabled for the other services (weeks 6–7).
-  - One more process in the gateway container (Role 2) that must not crash; if it does, blocks
-    already in the set keep working until their TTL ends, new blocks fail and raise alerts.
+  - One more process in the gateway container (Role 2). **The receiver is the container's
+    foreground process**, so if it crashes the whole container exits and Docker restarts it; a
+    background receiver could die while the container stays up, and Docker does not restart a
+    container that is only `unhealthy`. The restart empties the set, which the `boot_id`
+    reconciliation already covers, so this is the safer failure mode.
 - Affected quality attributes: security (+), availability during change (+), simplicity (−,
   small protocol to maintain).
-- Dissenting view: _to be recorded in the decision meeting._
+- Role 2 agreement: the gateway side (Role 2, receiver owner) reviewed this ADR on #96 and agreed
+  to mechanism (b); its requested changes (TTL validation, `400`/`503`, `/health` and
+  `rules_loaded`, receiver supervision, remaining TTL on re-apply) are recorded above and are
+  requirements for the gateway receiver.
+- Dissenting view: none recorded.
 - Condition for revisiting the decision: the gateway moves to a firewall product with its own API
   (then a new `FirewallAdapter`), or the lab adopts mTLS for all `mgmt_net` traffic.
