@@ -5,8 +5,9 @@ mitigations and residual risk; this file adds, for each threat, a concrete attac
 code or configuration that mitigates it, and **how we prove it**: a test, a quality scenario or an
 explicitly accepted risk. A threat without one of those three is a gap.
 
-Status column: **planned** = test file named but not written yet (issue in brackets);
-**exists** = in `main`; **accepted** = residual risk accepted and reported.
+Status column: **planned** = test not in `main` yet (issue, and the open PR if there is one, in
+brackets); **exists** = in `main`; **accepted** = residual risk accepted and reported. A row
+flips from planned to exists when its PR is merged.
 
 ## Trust boundaries
 
@@ -25,22 +26,22 @@ Status column: **planned** = test file named but not written yet (issue in brack
 | ID | Threat | STRIDE | Boundary | Verified by | Status |
 |---|---|---|---|---|---|
 | T-01 | Fake sensor injects events | S, T | B3 | `tests/security/test_rogue_sensor.py` (QS-09) | planned (#73) |
-| T-02 | Compromised real sensor targets a legitimate IP | T | B2, B3 | `tests/unit/test_weighted_scoring.py::test_single_sensor_spread_zero`; accepted risk R-01 | planned (#59); **accepted** |
-| T-03 | Block via spoofed source IP | S | B1 | `tests/security/test_spoof_and_reputation.py::test_syn_only_never_blocks` (QS-10a) | planned (#73) |
-| T-04 | Reputation poisoning | T | B4 | `tests/security/test_spoof_and_reputation.py::test_reputation_alone_never_blocks` (QS-10b); `tests/unit/test_threat_intel_providers.py` (response validation) | planned (#73); validation exists with #57 |
+| T-02 | Compromised real sensor targets a legitimate IP | T | B2, B3 | `tests/unit/test_policy.py::test_one_first_time_sensor_needs_a_human`; accepted risk R-01 | planned (#60, PR #108); **accepted** |
+| T-03 | Block via spoofed source IP | S | B1 | `tests/unit/test_policy.py::test_spoofable_connection_only_traffic_never_blocks`; `tests/security/test_spoof_and_reputation.py::test_syn_only_never_blocks` (QS-10a) | planned (unit: #60, PR #108; security: #73) |
+| T-04 | Reputation poisoning | T | B4 | `tests/unit/test_policy.py::test_reputation_alone_never_blocks`; `tests/security/test_spoof_and_reputation.py::test_reputation_alone_never_blocks` (QS-10b); `tests/unit/test_threat_intel_providers.py` (response validation) | planned (unit: #60, PR #108; security: #73; validation: #57, draft PR #88) |
 | T-05 | Eavesdropping / injection on the broker | I, T | B3 | `tests/security/test_broker_permissions.py` (TLS + per-user permissions, against compose) | planned (#73) |
 | T-06 | Panel compromise | E, T | B5 | `tests/e2e/test_panel_auth.py` (roles, CSRF, login limit); static whitelist immutability test | planned (#65) |
-| T-07 | Audit log modified or deleted | R | B7 | `tests/unit/test_audit_hash_chain.py` (tamper detection); `tests/integration/test_audit_chain.py` (INSERT-only roles, trigger) | exists with #54/#55 |
+| T-07 | Audit log modified or deleted | R | B7 | `tests/unit/test_audit_hash_chain.py` (tamper detection); `tests/integration/test_audit_chain.py` (INSERT-only roles, trigger) | planned (#54/#55, draft PR #87) |
 | T-08 | Event flood | D | B3 | QS-12 (`attack-sim/load_gen.py`); queue `x-max-length` test | planned (#74) |
 | T-09 | Honeypot used as jump point | E | B1, B2 | `gateway/lab/TEST_LOG.md` (honeypot cannot initiate through gateway); compose egress check | partially exists (ADR-019 lab) |
-| T-10 | Secret leakage | I | repo, logs | gitleaks in CI; `tests/unit/test_threat_intel_providers.py::test_api_key_not_logged` | exists (CI); test with #57 |
-| T-11 | System blocks its own infrastructure | D | B6 | `tests/unit/test_action_agent.py::test_whitelisted_ip_skipped` (QS-03) | exists with #64 |
+| T-10 | Secret leakage | I | repo, logs | gitleaks in CI; `tests/unit/test_threat_intel_providers.py::test_api_key_not_logged_or_returned` | gitleaks: exists (CI); test: planned (#57, draft PR #88) |
+| T-11 | System blocks its own infrastructure | D | B6 | `tests/unit/test_action_agent.py::test_whitelisted_ip_skipped` (QS-03) | planned (#64, draft PR #89) |
 | T-12 | Impersonating another sensor | S | B3 | `tests/security/test_rogue_sensor.py::test_user_id_mismatch_rejected` | planned (#73) |
 
 Additional privacy check (Section 20, not a STRIDE row): NFR-11 plaintext password search —
 `tests/unit/test_masking.py` (exists) and `tests/security/test_no_plaintext_password.py` (QS-11,
 planned #73). FR-06 private IPs never leave — `tests/unit/test_private_ip_never_external.py`
-(exists with #56).
+(planned, #56, draft PR #88).
 
 ## Threat details
 
@@ -63,7 +64,8 @@ planned #73). FR-06 private IPs never leave — `tests/unit/test_private_ip_neve
   0 gives `0.40×100 = 40` → `MONITOR`; with reputation 100 it reaches 75 → `PENDING_APPROVAL`, i.e.
   a human decides. Static whitelist for known partners; TTL (ADR-005) limits damage; per-sensor
   event-rate alert.
-- **Verification:** unit test of the scoring strategy (single sensor → `spread = 0`, score < 80);
+- **Verification:** decision policy unit test — events from one first-time sensor never reach
+  `AUTO_BLOCK`; a human has to approve (`test_policy.py::test_one_first_time_sensor_needs_a_human`);
   ATAM risk R-01.
 - **Residual risk:** **Medium, accepted** — a compromised sensor plus a high public reputation can
   push an IP into the approval queue.
