@@ -57,21 +57,24 @@ Rules for the exporter:
   instead of duplicating objects.
 - The exporter is read-only (`panel_rw` SELECT), so it cannot affect decisions.
 
-Delivery is a file/endpoint (`GET /api/export/stix`, `admin` role) in this version; a TAXII
-server is out of scope.
+**The exporter is not built in this version; it is recorded in `docs/backlog.md`.** This ADR
+records the format decision only (team lead scope decision on #94): if the exporter is built
+later (week 10 scope decision at the earliest), it follows the mapping and rules above and is
+delivered as `GET /api/export/stix` (`admin` role). A TAXII server is out of scope either way.
 
 ## Consequences
-- Positive: the pipeline keeps small, testable contracts; interoperability is shown with one
-  isolated module; the exporter can be added or removed without touching the pipeline; the
-  score maps naturally to STIX `confidence`.
+- Positive: the pipeline keeps small, testable contracts; interoperability can be added later as
+  one isolated module without touching the pipeline; the score maps naturally to STIX
+  `confidence`.
 - Negative / accepted trade-off:
-  - Two models of an indicator exist; the mapping must be kept in sync when Section 10 grows (a
-    contract test validates exported bundles against the STIX 2.1 JSON schema).
+  - Once the exporter is built, two models of an indicator exist; the mapping must be kept in sync
+    when Section 10 grows (a contract test would validate exported bundles against the STIX 2.1
+    JSON schema).
   - Export is one-way: STIX feeds from others are **not** imported (importing would be a new
     `ThreatIntelAdapter`, not part of this decision).
-  - The export endpoint is not in the Section 16 API table or the FR list yet. If the team
-    accepts this ADR, it is added as a *Could* requirement and to Section 16; otherwise the
-    exporter goes to `docs/backlog.md` and this ADR records the format choice only.
+  - In this version the system cannot share its conclusions in a standard format; interoperability
+    is a documented design, not a working feature. Accepted to keep the schedule (PROJECT_PLAN
+    out-of-scope rule); the export endpoint is therefore not added to Section 16 or the FR list.
 - Affected quality attributes: interoperability (+), modifiability (+), simplicity of the core
   (+), privacy (risk controlled by the export rules above).
 - Dissenting view: _to be recorded in the decision meeting._
