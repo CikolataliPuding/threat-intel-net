@@ -1,6 +1,6 @@
 # Analysis engine image (PROJECT_SPEC Section 7.2). Build context: repository root.
 # Stage 1 builds wheels of our own packages; stage 2 installs wheels only (`--only-binary :all:`),
-# so no third-party setup script runs, and only the exact versions in requirements.lock.
+# so no third-party setup script runs, and only the hashed versions in requirements.lock.
 FROM python:3.12-slim AS build
 WORKDIR /src
 COPY shared/ shared/
@@ -11,7 +11,7 @@ FROM python:3.12-slim
 COPY engine/requirements.lock /tmp/requirements.lock
 COPY --from=build /wheels /wheels
 # No root inside the container; the engine needs no privileges.
-RUN pip install --no-cache-dir --only-binary :all: --no-deps -r /tmp/requirements.lock \
+RUN pip install --no-cache-dir --only-binary :all: --require-hashes -r /tmp/requirements.lock \
     && pip install --no-cache-dir --only-binary :all: --no-deps --no-index /wheels/*.whl \
     && pip check \
     && rm -rf /wheels /tmp/requirements.lock \
