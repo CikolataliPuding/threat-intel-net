@@ -1685,6 +1685,7 @@ What was chosen and a one-sentence rationale.
 | ADR-017 | Source-based confidence factor (`source_confidence`) | Equal weight for all sensors, processing the secondary sensor in a separate pipeline | Role 1 |
 | ADR-018 | `total` and `repeat_offender_bonus` in the score breakdown | Recompute in the panel, free-form explanation steps | Role 1 |
 | ADR-019 | Gateway container routing with ipset enforcement | Host DOCKER-USER chain | Role 2 |
+| ADR-020 | Action agent → gateway command channel (HTTP receiver on `mgmt_net`) | Shared network namespace, commands over RabbitMQ | Role 3 |
 
 ---
 
