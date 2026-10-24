@@ -1486,7 +1486,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
 | FR-18 | attack-sim replay | 006 | — | Demo step 7 |
-| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | `tests/contract/test_authlog_parser.py`, QS-03 |
+| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | `tests/contract/test_authlog_parser.py`, QS-03 (`tests/security/test_authlog_never_blocks.py`) |
 | NFR-01 | whole pipeline | 002, 003, 008 | — | QS-01 |
 | NFR-02 | RabbitMQ, engine | 002, 012 | — | QS-02 |
 | NFR-04 | sensor-agent, registry | 009, 013 | Publish-Subscribe | QS-04 |
