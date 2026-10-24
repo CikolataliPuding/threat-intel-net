@@ -15,6 +15,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 from threatnet_shared.schemas import (
+    Alert,
     BlockCommand,
     Decision,
     EnrichmentResult,
@@ -34,6 +35,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "decision": Decision,
     "block_command": BlockCommand,
     "heartbeat": Heartbeat,
+    "alert": Alert,
 }
 
 
