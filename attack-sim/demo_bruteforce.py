@@ -26,10 +26,10 @@ from threatnet_shared.schemas import RawEvent
 
 ATTACKER = "172.30.0.15"
 INSIDER = "10.10.5.23"
-LOGIN = {"username": "root", "password_masked": "1****6", "password_length": 6}
+LOGIN: dict[str, object] = {"username": "root", "password_masked": "1****6", "password_length": 6}
 
 # (sensor, event_type, details): brute force, a login, then the same IP on more sensors.
-SCENARIO = [
+SCENARIO: list[tuple[str, str, dict[str, object]]] = [
     ("ssh-01", "login_failed", LOGIN),
     ("ssh-01", "login_failed", LOGIN),
     ("ssh-01", "login_success", LOGIN),

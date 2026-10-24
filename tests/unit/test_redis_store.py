@@ -56,7 +56,8 @@ async def test_registry_reads_the_sensor_hash(redis: FakeAsyncRedis) -> None:
     await redis.hset("sensor:broken", mapping={"zone": "dmz"})
     registry = RedisSensorRegistry(redis)
     record = await registry.lookup("ssh-01")
-    assert record is not None and record.status == SensorStatus.ACTIVE
+    assert record is not None
+    assert record.status == SensorStatus.ACTIVE
     assert await registry.lookup("broken") is None  # incomplete -> treated as unregistered
     assert await registry.lookup("nobody") is None
 
@@ -93,10 +94,8 @@ async def test_indicator_store_records_blocks(redis: FakeAsyncRedis) -> None:
     assert await store.snapshot("1.2.3.4") is None
     await store.record(decision(Outcome.PENDING_APPROVAL))
     snap = await store.snapshot("1.2.3.4")
-    assert snap is not None and (snap.state, snap.block_count) == (
-        IndicatorState.PENDING_APPROVAL,
-        0,
-    )
+    assert snap is not None
+    assert (snap.state, snap.block_count) == (IndicatorState.PENDING_APPROVAL, 0)
     await store.record(decision(Outcome.AUTO_BLOCK, ttl=3600))
     snap = await store.snapshot("1.2.3.4")
     assert snap is not None

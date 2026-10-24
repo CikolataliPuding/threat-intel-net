@@ -18,7 +18,7 @@ import re
 import sys
 
 import httpx
-from _lab import HOST, LAB_SENSORS, REDIS_URL, engine_credentials, read_env
+from _lab import LAB_SENSORS, REDIS_URL, engine_credentials, read_env
 from redis import Redis
 
 VHOST = "%2F"
@@ -37,7 +37,7 @@ def main() -> int:
     if not sensor_password:
         raise SystemExit("LAB_SENSOR_PASSWORD is empty in .env")
     auth = (env["RABBITMQ_ADMIN_USER"], env["RABBITMQ_ADMIN_PASSWORD"])
-    with httpx.Client(base_url=f"http://{HOST}:15672", auth=auth, timeout=10) as client:
+    with httpx.Client(base_url="http://127.0.0.1:15672", auth=auth, timeout=10) as client:
         put(client, f"users/{engine_user}", {"password": engine_password, "tags": ""})
         put(
             client,

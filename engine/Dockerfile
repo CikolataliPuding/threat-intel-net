@@ -1,10 +1,18 @@
 # Analysis engine image (PROJECT_SPEC Section 7.2). Build context: repository root.
-FROM python:3.12-slim
-WORKDIR /app
+# Stage 1 builds wheels of our own packages; stage 2 installs wheels only (`--only-binary :all:`),
+# so no third-party setup script runs during the install.
+FROM python:3.12-slim AS build
+WORKDIR /src
 COPY shared/ shared/
 COPY engine/ engine/
-RUN pip install --no-cache-dir ./shared ./engine
+RUN pip wheel --no-cache-dir --no-deps --wheel-dir /wheels ./shared ./engine
+
+FROM python:3.12-slim
+COPY --from=build /wheels /wheels
 # No root inside the container; the engine needs no privileges.
-RUN useradd --system --uid 10001 engine
+RUN pip install --no-cache-dir --only-binary :all: --find-links /wheels \
+        threatnet-shared threatnet-engine \
+    && rm -rf /wheels \
+    && useradd --system --uid 10001 engine
 USER engine
 CMD ["python", "-m", "threatnet_engine.main"]
