@@ -1,4 +1,4 @@
-.PHONY: install up down logs test test-all lint schemas sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify
+.PHONY: install up down logs test test-all lint schemas lab-setup watch demo-attack sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify
 
 install:
 	pip install -e ".[dev]" -e ./shared -e ./engine
@@ -20,6 +20,15 @@ test-all:
 
 lint:
 	ruff check . && black --check . && mypy shared engine
+
+lab-setup:             ## Broker users + approved lab sensors (after `docker compose up -d rabbitmq redis`)
+	python tools/lab_setup.py
+
+watch:                 ## Live decisions and alerts
+	python tools/watch_decisions.py
+
+demo-attack:           ## Brute force on three DMZ sensors + an insider contact
+	python attack-sim/demo_bruteforce.py --insider
 
 schemas:               ## Regenerate shared/threatnet_shared/json_schema/ after a schemas.py change
 	python tools/gen_json_schema.py
