@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ EXPECTED: list[dict[str, Any]] = json.loads(
     (FIXTURES / "expected_raw_events.json").read_text(encoding="utf-8")
 )
 HMAC_KEY = "test-key"
+HMAC_PLACEHOLDER = "hmac_fixture_value_not_a_real_secret"
 PLAINTEXT_PASSWORDS = ("Winter2026!", "x1y2z3q9")
 
 
@@ -52,7 +54,13 @@ def test_fixture_and_golden_file_have_the_same_length() -> None:
 def test_golden_file(index: int) -> None:
     event = HttpParser().parse(LINES[index])
     assert event is not None
-    assert event.model_dump(mode="json", exclude={"event_id"}) == EXPECTED[index]
+    produced = event.model_dump(mode="json", exclude={"event_id"})
+    if "password_hmac" in produced["details"]:
+        # The golden file holds a placeholder, not a 64-hex digest (gitleaks false positive,
+        # see tests/fixtures/messages). The real digest is checked below against HMAC_KEY.
+        assert re.fullmatch(r"[0-9a-f]{64}", produced["details"]["password_hmac"])
+        produced["details"]["password_hmac"] = HMAC_PLACEHOLDER
+    assert produced == EXPECTED[index]
 
 
 @pytest.mark.parametrize("index", range(len(LINES)))
@@ -86,6 +94,20 @@ def test_password_is_masked_with_the_documented_hmac() -> None:
     assert event.details["password_hmac"] == expected
     assert event.details["password_masked"] == "W*********!"
     assert event.details["password_length"] == 11
+
+
+def test_every_password_in_the_fixture_has_the_documented_hmac() -> None:
+    seen = 0
+    for line in LINES:
+        record = json.loads(line)
+        if "password" not in record:
+            continue
+        event = HttpParser().parse(line)
+        assert event is not None
+        expected = hmac.new(HMAC_KEY.encode(), record["password"].encode(), hashlib.sha256)
+        assert event.details["password_hmac"] == expected.hexdigest()
+        seen += 1
+    assert seen == len(PLAINTEXT_PASSWORDS)
 
 
 def test_unknown_fields_are_not_copied_into_details() -> None:

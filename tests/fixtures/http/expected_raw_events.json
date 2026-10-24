@@ -47,7 +47,7 @@
       "user_agent": "python-requests/2.32.0",
       "username": "admin",
       "password_masked": "W*********!",
-      "password_hmac": "380526465b0f6bba65f342f1749f2aa73ad2b426f68e5a0ad6f859b46be2505f",
+      "password_hmac": "hmac_fixture_value_not_a_real_secret",
       "password_length": 11
     }
   },
@@ -110,7 +110,7 @@
         "sql_injection"
       ],
       "password_masked": "x******9",
-      "password_hmac": "ff3084473f8d1c64103ebdddbc7b2ceef92a2e89024fc84143663213fc699c3f",
+      "password_hmac": "hmac_fixture_value_not_a_real_secret",
       "password_length": 8
     }
   }
