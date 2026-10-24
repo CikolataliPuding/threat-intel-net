@@ -95,8 +95,8 @@ flowchart TB
 |---|---|---|---|---|
 | attacker containers | `attacker_net` | NET_ADMIN, for the route to `dmz_net` via the gateway | — | §9, ADR-019 |
 | gateway | `attacker_net`, `dmz_net`, `mgmt_net` | NET_ADMIN; `ip_forward=1`; `FORWARD` policy DROP, `threatnet_block` rule first; no NAT; command receiver bound to its `mgmt_net` address, foreground process; healthcheck on `/health` (`rules_loaded`) | `ipset` set in the kernel, **lost on restart** (re-applied by the action agent on a new `boot_id`) | ADR-019, ADR-020, ADR-005, §21 |
-| SSH honeypots ×2 (Cowrie) | `dmz_net` | None (T-09); outbound traffic forbidden | Own log `cowrie.json`, read by its agent | §6, §9.2, ADR-019 |
-| HTTP honeypot (FastAPI) | `dmz_net` | None (T-09); outbound traffic forbidden | None (§7.2) | §6 |
+| SSH honeypots ×2 (Cowrie) | `dmz_net` | None (T-09); outbound traffic must be blocked (§9.2), enforced only if the route helper also sets the default route via the gateway (see note) | Own log `cowrie.json`, read by its agent | §6, §9.2, ADR-019 |
+| HTTP honeypot (FastAPI) | `dmz_net` | None (T-09); outbound traffic must be blocked (§9.2), enforced only if the route helper also sets the default route via the gateway (see note) | None (§7.2) | §6 |
 | route helper | Network namespace of one honeypot | NET_ADMIN, one-shot; adds the return route to `attacker_net` via the gateway (optionally the default route); must run again after every honeypot restart | — | ADR-019 |
 | sensor agent (DMZ, one per honeypot) | `dmz_net`, `mgmt_net` | None; own RabbitMQ user = `sensor_id`, write-only (§12.2) | Local buffer `SENSOR_BUFFER_PATH` (`/var/lib/agent/buffer.jsonl`, max `SENSOR_BUFFER_MAX_MB`); reads `SENSOR_LOG_PATH` | ADR-013, ADR-016, ADR-009 |
 | ssh-int-01 (Cowrie) | `internal_net` | None | Own log `cowrie.json` | §9.1, ADR-010 |
@@ -117,6 +117,13 @@ gateway entry does not yet match a lab address, ADR-019); port numbers other tha
 panel and the HTTP honeypot are only "exposed"); the internal ports `5671` (AMQPS) and `9100`
 (`/metrics`); the `*.dlq` queues; and the honeypot default route via the gateway, which ADR-019
 tested but did not make mandatory.
+
+**Open point (honeypot egress):** Section 9.2 and T-09 require that honeypots cannot open outbound
+connections. In this topology the gateway's `FORWARD` policy DROP only covers traffic routed through
+the gateway; a honeypot's own default route still goes through Docker's bridge, so egress is blocked
+only if the route helper also points the default route at the gateway (tested in ADR-019, not yet
+required). Until #41 makes that mandatory, the "outbound traffic must be blocked" entries above are a
+requirement, not an enforced property of the lab.
 
 ## Component diagram — development view
 
