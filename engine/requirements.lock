@@ -1,0 +1,17 @@
+# Engine image lock (Python 3.12, linux). Exact versions of every third-party dependency, so a
+# rebuild installs what was tested. Regenerate after changing engine/ or shared/ dependencies:
+#   docker run --rm --entrypoint pip threat-intel-net-engine-a freeze | grep -v '^threatnet'
+aio-pika==10.1.1
+aiormq==7.2.2
+annotated-types==0.8.0
+idna==3.20
+multidict==7.2.0
+pamqp==4.0.1
+propcache==0.5.4
+pydantic==2.14.1
+pydantic_core==2.50.1
+PyYAML==6.0.3
+redis==8.1.0
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+yarl==1.25.1
