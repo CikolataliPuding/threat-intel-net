@@ -2,13 +2,18 @@
 services:
   rabbitmq:
     image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:?set RABBITMQ_ADMIN_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?set RABBITMQ_ADMIN_PASSWORD in .env}
     networks: [mgmt_net]
-    ports: ["15672:15672"]
+    # Host access for the lab scripts (tools/, attack-sim/) only: bound to localhost.
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
     healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "ping"], interval: 10s, retries: 10 }
 
   redis:
     image: redis:7-alpine
     networks: [mgmt_net]
+    ports: ["127.0.0.1:6379:6379"]
 
   postgres:
     image: postgres:16-alpine
@@ -19,10 +24,20 @@ services:
     networks: [mgmt_net]
     volumes: [pgdata:/var/lib/postgresql/data]
 
-  # engine-a and engine-b: SEPARATE services to allow rolling updates (Section 18.3)
-  # Give every engine service a healthcheck; make engine-rollout depends on it.
-  # engine-a: { build: ./engine, env_file: .env, networks: [mgmt_net], depends_on: [rabbitmq, redis, postgres] }
-  # engine-b: same definition, ENGINE_INSTANCE_ID=engine-b
+  # engine-a and engine-b: SEPARATE services to allow rolling updates (Section 18.3).
+  # engine-b and the healthcheck for `make engine-rollout` follow with the rollout work (#63).
+  engine-a:
+    build: { context: ., dockerfile: engine/Dockerfile }
+    env_file: .env
+    environment:
+      ENGINE_INSTANCE_ID: engine-a
+      SERVICE_NAME: engine
+    volumes: ["./policy:/etc/threatnet:ro"]   # policy.yaml is hot-reloaded from here (Section 17.3)
+    networks: [mgmt_net]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: unless-stopped
 
   # TODO(spec: Section 9): gateway, honeypots, sensor agents, action-agent, panel
   # TODO(spec: Section 9): dmz_net, attacker_net, internal_net networks and routing

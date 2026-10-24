@@ -1,0 +1,8 @@
+{
+  "alert_id": "3f2b8c1e-6a4d-4e0f-9b7a-1c2d3e4f5a6b",
+  "ts": "2026-10-05T03:13:00Z",
+  "severity": "high",
+  "type": "event_rejected",
+  "target": "ssh-int-01",
+  "details": { "reason": "user_id_mismatch" }
+}

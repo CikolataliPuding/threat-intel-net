@@ -155,6 +155,17 @@ class Heartbeat(Base):
     timestamp: datetime
 
 
+class Alert(Base):
+    """Message on the `alerts` exchange (Section 22.5); stored in `alerts` (Section 15)."""
+
+    alert_id: UUID = Field(default_factory=uuid4)
+    ts: datetime
+    severity: Literal["low", "medium", "high"]
+    type: str  # e.g. "event_rejected", "invalid_policy", "internal_zone"
+    target: str  # sensor id, IP or file the alert is about
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
 # --- Policy configuration (policy/policy.yaml, Section 17.2; validated on every load, Section 17.3) ---
 # Strict on purpose: a typo in a threshold or weight must be rejected, not silently ignored
 # (ADR-011: a new key needs a code change first, then the file change). `enrichment` stays open

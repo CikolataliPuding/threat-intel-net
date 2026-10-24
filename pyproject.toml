@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "respx>=0.21", "jsonschema>=4", "ruff>=0.5", "black>=24", "mypy>=1.10"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "respx>=0.21", "fakeredis>=2.23", "jsonschema>=4", "ruff>=0.5", "black>=24", "mypy>=1.10"]
 
 # The root package only carries dependencies and tool settings; code lives in shared/ and engine/.
 [tool.setuptools]
