@@ -1,0 +1,4 @@
+# Golden-file HMAC digests committed in 93ef327 (synthetic input, key "test-key"); the file now
+# holds a placeholder instead, as tests/fixtures/messages does (commit 307de33).
+93ef3275779673681ffa01337e2faae7c7771164:tests/fixtures/http/expected_raw_events.json:generic-api-key:50
+93ef3275779673681ffa01337e2faae7c7771164:tests/fixtures/http/expected_raw_events.json:generic-api-key:113
