@@ -1,6 +1,6 @@
 # ADR-004: Three-tier decision policy (automatic block / analyst approval / monitor)
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-17
 - **Decision owner:** Team lead (Role 1)
 - **Related requirements:** FR-09, FR-10, FR-11, FR-12, NFR-01, NFR-03, NFR-09, NFR-10, NFR-13;
@@ -121,8 +121,16 @@ block is a reversible, bounded action; an analyst can lift it with one click (FR
   derived above. They are re-evaluated once, after QS-01 and QS-03 are measured (week 11). A
   change is a `policy.yaml` change plus an update of this ADR's table and rationale; it needs no
   code change.
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: lab tests (QS-03, demo scenarios) show legitimate IPs
   reaching `AUTO_BLOCK`, or the approval queue regularly holds more cases than analysts clear in a
   shift; or the scoring weights change (ADR-017, `weighted_v1` replaced), which invalidates the
   table above.
+
+## Amendment 2026-10-23 (spec 2.10)
+Found while implementing the rules: with the rules as first written, every further event of an IP
+that is already `PENDING_APPROVAL` produced a new `PENDING_APPROVAL` decision, so the approval
+queue would hold many entries for one IP. Rule 5 now reads: a pending approval is escalated to
+`AUTO_BLOCK` when the score reaches the threshold; otherwise no new decision is produced and only
+the score is updated. The thresholds and the guarantees in the table above are unchanged.
+Decided by the team lead.

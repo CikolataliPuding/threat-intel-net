@@ -120,3 +120,23 @@ def test_decision_out_of_range_rejected(path: tuple[str, ...], value: int) -> No
     with pytest.raises(ValidationError):
         Decision.model_validate(data)
     assert not validator("decision").is_valid(data)
+
+
+def test_decision_score_must_equal_breakdown_total() -> None:
+    # ADR-018: a decision whose breakdown does not explain its score is rejected.
+    data = copy.deepcopy(fixture("decision"))
+    data["breakdown"]["total"] = data["score"] - 1
+    with pytest.raises(ValidationError, match="must equal score"):
+        Decision.model_validate(data)
+
+
+def test_section_10_4_example_is_recomputable() -> None:
+    # The corrected Section 10.4 example: 0.40*80 + 0.35*92 + 0.25*60 + bonus 10 = 89.2 -> 89.
+    b = {"behavior": 80, "reputation": 92, "spread": 60}
+    w = {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}
+    raw = sum(w[k] * b[k] for k in b) + 10
+    data = copy.deepcopy(fixture("decision"))
+    data["score"] = 89
+    data["breakdown"] |= b | {"repeat_offender_bonus": 10, "total": 89, "weights_used": w}
+    decision = Decision.model_validate(data)
+    assert decision.score == min(100, round(raw * decision.breakdown.source_confidence))

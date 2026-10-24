@@ -1,6 +1,6 @@
 # ADR-014: Audit log as INSERT-only table with a hash chain
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-05
 - **Decision owner:** Enrichment, data and security (Role 3)
 - **Related requirements:** FR-14, NFR-08; threat T-07 (Section 19)
@@ -69,6 +69,6 @@ else detectable, with no new infrastructure.
     of this ADR and covered by a unit test with a fixed expected hash.
 - Affected quality attributes: security/non-repudiation (+), traceability (+), write throughput
   (−, minor), operability (−, archiving needs manual steps).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: a real deployment with compliance requirements
   (then add alternative 2 as a second copy), or measured lock contention above the QS-12 target.

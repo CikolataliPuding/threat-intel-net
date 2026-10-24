@@ -16,6 +16,9 @@
 | 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
 | 2.6 | 2026-10-17 | Section 7.1–7.2 link to the rendered C4 diagrams (`docs/uml/c4-context-and-containers.md`) |
 | 2.7 | 2026-10-18 | Two engine instances (#104): per-IP row lock in the decision step (13.4), idempotent sliding windows (13.1), single-runner periodic jobs (12.3, 13.4, 20.3), write-through sensor status cache (12.3), conditional `block_count` (14) |
+| 2.8 | 2026-10-22 | ADR-018 accepted: Section 10.4 breakdown has `repeat_offender_bonus` and `total`, example corrected (89); Section 36: thresholds and ADR-018 closed; Section 35.1 adds ADR-018 |
+| 2.9 | 2026-10-23 | Engine core: Section 17.2 `normalization.max_clock_skew_seconds`; policy validated by `PolicyConfig` in `shared/schemas.py`; Section 28 unit test for policy loading |
+| 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
 
 ### How to read this document
 
@@ -531,8 +534,8 @@ Cowrie mapping:
 {
   "decision_id": "…uuid…",
   "ip": "203.0.113.7",
-  "score": 86,
-  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0 },
+  "score": 89,
+  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0, "repeat_offender_bonus": 10, "total": 89 },
   "outcome": "AUTO_BLOCK",        // "AUTO_BLOCK" | "PENDING_APPROVAL" | "ALERT" | "MONITOR"
   "policy_version": 7,
   "triggering_event_id": "b1c7e3a0-…",
@@ -542,6 +545,8 @@ Cowrie mapping:
   "created_at": "…"
 }
 ```
+
+`breakdown` holds every input of the Section 13.3 formula, so the score can be recomputed from it: `0.40×80 + 0.35×92 + 0.25×60 = 79.2`, plus the repeat-offender bonus `10` → `89.2`, × `source_confidence 1.0` → `89`. `total` always equals `score`; the schema rejects a decision where they differ (ADR-018).
 
 ### 10.5 BlockCommand (`actions` queue → action-agent)
 
@@ -787,9 +792,11 @@ Order matters:
 
 1. `is_whitelisted` → always `MONITOR` (whatever the score). Reason `whitelisted`.
 2. `source_confidence == 0` (quarantined/disabled sensor) → `MONITOR`. Reason `sensor_not_active`.
-3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`.
+3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`. If an alert for this IP is still open (`ALERTED`, not yet closed by the analyst) → no new decision, only update the score.
 4. If an active block already exists → do not produce a new decision, only update the score.
-5. If a `PENDING_APPROVAL` already exists and the score has risen to ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`.
+5. If a `PENDING_APPROVAL` already exists: score ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`; otherwise → no new decision, only update the score.
+
+Rules 3–5 keep **one open item per IP**: an insider who runs fifty commands raises one alert, and an IP that keeps probing stays one entry in the approval queue, with its score kept up to date.
 6. Score ≥ `auto_block_threshold` (80) → `AUTO_BLOCK`
 7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`)
 8. Score < 50 → `MONITOR`
@@ -965,6 +972,9 @@ enrichment:
   timeout_seconds: 3
   circuit_breaker: { failure_threshold: 5, open_seconds: 60 }
 
+normalization:
+  max_clock_skew_seconds: 60    # Events further in the future are rejected (Section 13.1, step 3)
+
 whitelist_static:               # Cannot be deleted from the panel; changed only in this file
   - 172.20.0.0/16               # mgmt_net
   - 172.21.0.1/32               # gateway
@@ -974,7 +984,7 @@ whitelist_static:               # Cannot be deleted from the panel; changed only
 ### 17.3 Hot Reload Rules
 
 1. The engine polls the file's modification time every `POLICY_RELOAD_INTERVAL_S`; it can also be triggered immediately with a `config.reload` fanout message.
-2. The new file is validated with Pydantic. **If invalid, the old policy is kept** and an alert is raised.
+2. The new file is validated with Pydantic (`PolicyConfig` in `shared/threatnet_shared/schemas.py`; strict except the `enrichment` section, so a typo in a threshold is rejected). **If invalid, the old policy is kept** and an alert is raised. Without a valid policy at start-up the engine does not start.
 3. If `version` is not greater than the previous version, the load is rejected.
 4. The valid policy is swapped atomically (an event in flight completes with the old version).
 5. Every policy version is written to the `config_versions` table with its content and who loaded it; every decision carries `policy_version`. So the question "which rules was this decision made with?" can always be answered.
@@ -1458,7 +1468,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-12 | panel backend | 004 | Command | `tests/e2e/test_approval_flow.py` |
 | FR-13 | panel | 015 | Observer | NFR-13 user test |
 | FR-14 | persistence `audit_log` | 014 | — | `tests/integration/test_audit_chain.py` |
-| FR-15 | engine `config/` | 011 | — | `tests/integration/test_policy_reload.py` |
+| FR-15 | engine `config/` | 011 | — | `tests/unit/test_policy_config.py`, `tests/integration/test_policy_reload.py` |
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
 | FR-18 | attack-sim replay | 006 | — | Demo step 7 |
@@ -1673,6 +1683,7 @@ What was chosen and a one-sentence rationale.
 | ADR-015 | Panel frontend technology | React, HTMX | Role 4 |
 | ADR-016 | Queue length limit + `reject-publish` + agent buffer | Unbounded queue, `drop-head` | Role 2 |
 | ADR-017 | Source-based confidence factor (`source_confidence`) | Equal weight for all sensors, processing the secondary sensor in a separate pipeline | Role 1 |
+| ADR-018 | `total` and `repeat_offender_bonus` in the score breakdown | Recompute in the panel, free-form explanation steps | Role 1 |
 | ADR-019 | Gateway container routing with ipset enforcement | Host DOCKER-USER chain | Role 2 |
 
 ---
@@ -1681,7 +1692,7 @@ What was chosen and a one-sentence rationale.
 
 - [ ] Frontend: React or HTMX? (ADR-015)
 - [x] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week) **Decided (#6):** gateway container, ADR-019 (Proposed until re-run on Linux/macOS).
-- [ ] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated.
+- [x] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated. **Decided (ADR-004, accepted):** keep 80/50, derived from what the score can reach; re-evaluate once after QS-01/QS-03 (week 11).
 - [ ] Source of the public malicious IP list for replay demo mode.
 - [ ] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout.
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
@@ -1690,4 +1701,4 @@ What was chosen and a one-sentence rationale.
 - [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)?
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
-- [ ] Will ADR-018 (`ScoreBreakdown` fields) be accepted?
+- [x] Will ADR-018 (`ScoreBreakdown` fields) be accepted? **Decided:** accepted 2026-10-22; `total == score` enforced in the schema.
