@@ -323,8 +323,8 @@ flowchart TB
 | Scenario (+1) | What is the system used for? | Section 5 use cases |
 | Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams |
 | Process | Who talks to whom at runtime? | Section 24.2 sequence diagram, Section 11 messaging, Section 13 pipeline |
-| Development | How is the code organized? | Section 8 repository structure, component diagram (`docs/uml/`) |
-| Physical | Where does it run? | Section 9 topology, deployment diagram (`docs/uml/`) |
+| Development | How is the code organized? | Section 8 repository structure, [component diagram](/docs/uml/component-and-deployment.md#component-diagram--development-view) (`docs/uml/`) |
+| Physical | Where does it run? | Section 9 topology, [deployment diagram](/docs/uml/component-and-deployment.md#deployment-diagram--physical-view) (`docs/uml/`) |
 
 ### 7.4 Architectural Styles
 
