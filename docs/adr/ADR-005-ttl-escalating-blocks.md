@@ -1,6 +1,6 @@
 # ADR-005: Time-limited, escalating blocks enforced with the `ipset` timeout
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-05
 - **Decision owner:** Enrichment, data and security (Role 3)
 - **Related requirements:** FR-11, FR-10, FR-12, NFR-03, NFR-08
@@ -76,7 +76,7 @@ Details that follow from the decision:
 - Affected quality attributes: correctness (+, self-healing), availability (+, no single timer
   owner), traceability (+, `expires_at` and actor on every action), simplicity (−, reconciliation
   after gateway restart).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: the firewall moves to a product without per-entry
   timeouts (then alternative 2 behind the `FirewallAdapter` interface), or lab tests show that the
   24 h cap is too short to stop repeat offenders.

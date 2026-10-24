@@ -1,6 +1,6 @@
 # ADR-006: Tiered enrichment with cache-aside, token-bucket rate limiter and circuit breaker
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-10-22, team lead)
 - **Date:** 2026-10-05
 - **Decision owner:** Enrichment, data and security (Role 3)
 - **Related requirements:** FR-06, FR-07, NFR-01, NFR-05, NFR-07, NFR-10, NFR-14
@@ -96,6 +96,6 @@ reputation data", which is the condition Section 13.3 uses to drop the reputatio
     single-flight lock); accepted, at most one extra call per IP per TTL.
 - Affected quality attributes: availability (+), performance (+), cost/quota (+), modifiability
   (+), correctness (−, second opinion and freshness).
-- Dissenting view: _to be recorded in the decision meeting._
+- Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
 - Condition for revisiting the decision: a paid API plan removes the quota pressure, or lab
   measurements show the ambiguous band (20–79) sends too many or too few IPs to VirusTotal.

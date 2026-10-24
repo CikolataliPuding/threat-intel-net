@@ -14,7 +14,12 @@
 | 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
 | 2.4 | 2026-10-05 | Section 33 five-person team: Role 5 (honeypots, their parsers, `auth_log`, security tests); ADR-013 owner Role 5 |
 | 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
-| 2.6 | 2026-10-10 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 36 plaintext password in the sensor-local log (#43) |
+| 2.6 | 2026-10-17 | Section 7.1–7.2 link to the rendered C4 diagrams (`docs/uml/c4-context-and-containers.md`) |
+| 2.7 | 2026-10-18 | Two engine instances (#104): per-IP row lock in the decision step (13.4), idempotent sliding windows (13.1), single-runner periodic jobs (12.3, 13.4, 20.3), write-through sensor status cache (12.3), conditional `block_count` (14) |
+| 2.8 | 2026-10-22 | ADR-018 accepted: Section 10.4 breakdown has `repeat_offender_bonus` and `total`, example corrected (89); Section 36: thresholds and ADR-018 closed; Section 35.1 adds ADR-018 |
+| 2.9 | 2026-10-23 | Engine core: Section 17.2 `normalization.max_clock_skew_seconds`; policy validated by `PolicyConfig` in `shared/schemas.py`; Section 28 unit test for policy loading |
+| 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
+| 2.11 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 36 plaintext password in the sensor-local log (#43) |
 
 ### How to read this document
 
@@ -274,6 +279,8 @@ U9 --> FW
 ## 7. Architectural Views (C4 and 4+1)
 
 ### 7.1 C4 Level 1 — System Context
+
+> Rendered C4 Level 1 and Level 2 diagrams with element catalogues: [`docs/uml/c4-context-and-containers.md`](/docs/uml/c4-context-and-containers.md). The sketches below are the summary; the linked file is kept in sync with Sections 7, 9 and 11.
 
 ```mermaid
 flowchart TB
@@ -538,8 +545,8 @@ An attack pattern wins over a credential POST. A credential POST is `login_faile
 {
   "decision_id": "…uuid…",
   "ip": "203.0.113.7",
-  "score": 86,
-  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0 },
+  "score": 89,
+  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0, "repeat_offender_bonus": 10, "total": 89 },
   "outcome": "AUTO_BLOCK",        // "AUTO_BLOCK" | "PENDING_APPROVAL" | "ALERT" | "MONITOR"
   "policy_version": 7,
   "triggering_event_id": "b1c7e3a0-…",
@@ -549,6 +556,8 @@ An attack pattern wins over a credential POST. A credential POST is `login_faile
   "created_at": "…"
 }
 ```
+
+`breakdown` holds every input of the Section 13.3 formula, so the score can be recomputed from it: `0.40×80 + 0.35×92 + 0.25×60 = 79.2`, plus the repeat-offender bonus `10` → `89.2`, × `source_confidence 1.0` → `89`. `total` always equals `score`; the schema rejects a decision where they differ (ADR-018).
 
 ### 10.5 BlockCommand (`actions` queue → action-agent)
 
@@ -632,9 +641,11 @@ Every 30 s with routing key `sensor.heartbeat.<sensor_id>` (schema: Section 10.6
 1. Unknown `sensor_id` → insert into the `sensors` table as `QUARANTINED`, publish a notification to the panel.
 2. Known sensor whose metadata (`sensor_type`, `zone`, major version of `agent_version`) differs from the registry → move to `QUARANTINED`, alert.
 3. Otherwise update `last_heartbeat_at`; if `OFFLINE`, return it to `ACTIVE`.
-4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert.
+4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert. Runs as a periodic job (below).
 
-The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event.
+The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event. The cache is **write-through**: whoever changes a sensor's status (the registry on a heartbeat, the panel on approve / reject / disable / enable) writes the database first and then overwrites the cache entry; if the cache write fails it deletes the entry. A status change therefore takes effect on the next event, not after the TTL; the TTL only bounds staleness if both the write and the delete fail.
+
+**Periodic jobs with two engine instances (ADR-012).** Every periodic job (the `OFFLINE` check above, the approval timeout in Section 13.4, the retention cleanup in Section 20.3) runs on both instances but does work on only one per run: it first calls `pg_try_advisory_lock(<job key>)` and skips the run if another instance holds the lock. PostgreSQL rather than Redis holds the lock, so the jobs still run in Redis degraded mode, and the lock is released automatically if the holder's connection dies. Every transition a job makes is a conditional update (`UPDATE … WHERE state = <expected> … RETURNING`), and audit rows and alerts are written only for the rows actually returned, so even an accidental double run produces each transition once.
 
 ### 12.4 Trade-off
 
@@ -663,8 +674,9 @@ class Filter(Protocol):
 5. Whitelist check (set in Redis + CIDR list) → `is_whitelisted`.
 6. Write `received_at`. Take `sensor_zone` and `sensor_status` from the sensor registry (cached in Redis, Section 12). If `user_id` ≠ `sensor_id`, reject the event and raise a security alert. Take `source_confidence` from the policy (`scoring.source_confidence`); 0 if the sensor is `QUARANTINED` or `DISABLED`.
 7. Update the Redis sliding window counters:
-   - `win:events:{ip}` → sorted set, events in the last 10 minutes
-   - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes
+   - `win:events:{ip}` → sorted set, events in the last 10 minutes; member = `event_id`, score = event timestamp
+   - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes; member = `sensor_id`, score = latest event timestamp
+   Using `event_id` / `sensor_id` as the member makes the update idempotent: an event redelivered after a crash between this step and the database write is added again with the same member and is not counted twice (Section 11, Rule 7).
 
 ### 13.2 Enrichment
 
@@ -791,9 +803,11 @@ Order matters:
 
 1. `is_whitelisted` → always `MONITOR` (whatever the score). Reason `whitelisted`.
 2. `source_confidence == 0` (quarantined/disabled sensor) → `MONITOR`. Reason `sensor_not_active`.
-3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`.
+3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`. If an alert for this IP is still open (`ALERTED`, not yet closed by the analyst) → no new decision, only update the score.
 4. If an active block already exists → do not produce a new decision, only update the score.
-5. If a `PENDING_APPROVAL` already exists and the score has risen to ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`.
+5. If a `PENDING_APPROVAL` already exists: score ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`; otherwise → no new decision, only update the score.
+
+Rules 3–5 keep **one open item per IP**: an insider who runs fifty commands raises one alert, and an IP that keeps probing stays one entry in the approval queue, with its score kept up to date.
 6. Score ≥ `auto_block_threshold` (80) → `AUTO_BLOCK`
 7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`)
 8. Score < 50 → `MONITOR`
@@ -801,6 +815,8 @@ Order matters:
 **TTL (increasing penalty):** first block 1 hour; each subsequent block of the same IP doubles it; upper bound 24 hours.
 
 Thresholds, weights, zone rules and TTLs are not hard-coded; they live in `policy.yaml` (Section 17.2).
+
+**Concurrency between the two engine instances (ADR-012).** Steps 4–8 and the persistence of the decision (Section 13.5) run in **one database transaction that holds a row lock on the IP's indicator** (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE` on `indicators.ip`). If two events of the same IP are processed at the same time on different instances, the second waits for the first to commit and then sees its result, so rules 4 and 5 ("active block exists", "pending approval exists") hold and at most one decision is produced. The lock is per IP and held only for the decision and its write, so different IPs are processed in parallel.
 
 ### 13.5 Persistence and publishing
 
@@ -813,7 +829,7 @@ The decision (with `policy_version` and `triggering_event_id`) + breakdown + enr
 - Consumes the `actions` queue; turns the command into a **Command** object (`BlockCommand.execute()`, `BlockCommand.undo()`).
 - Works behind the `FirewallAdapter` interface: `IpsetFirewallAdapter` (real), `DryRunFirewallAdapter` (test).
 - **Defense in depth:** Checks the whitelist *again* before applying. Even if the engine has a bug, a whitelisted IP is not blocked.
-- Commands are idempotent (`ipset add ... -exist`).
+- Commands are idempotent (`ipset add ... -exist`). `indicators.block_count` is incremented only by a conditional update that succeeds when the indicator was not already `BLOCKED` with an unexpired block, so a duplicate or concurrent `BLOCK` for the same IP does not escalate the next TTL early (ADR-005).
 - Writes the result (`executed`, `failed`, `skipped_whitelisted`) to the `actions` table and the audit log.
 - The TTL is handled by the `ipset` timeout; the agent also periodically moves expired blocks to `EXPIRED` (for panel consistency).
 - If the `ipset` command fails: 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED` and an alert (Section 21).
@@ -969,6 +985,9 @@ enrichment:
   timeout_seconds: 3
   circuit_breaker: { failure_threshold: 5, open_seconds: 60 }
 
+normalization:
+  max_clock_skew_seconds: 60    # Events further in the future are rejected (Section 13.1, step 3)
+
 whitelist_static:               # Cannot be deleted from the panel; changed only in this file
   - 172.20.0.0/16               # mgmt_net
   - 172.21.0.1/32               # gateway
@@ -978,7 +997,7 @@ whitelist_static:               # Cannot be deleted from the panel; changed only
 ### 17.3 Hot Reload Rules
 
 1. The engine polls the file's modification time every `POLICY_RELOAD_INTERVAL_S`; it can also be triggered immediately with a `config.reload` fanout message.
-2. The new file is validated with Pydantic. **If invalid, the old policy is kept** and an alert is raised.
+2. The new file is validated with Pydantic (`PolicyConfig` in `shared/threatnet_shared/schemas.py`; strict except the `enrichment` section, so a typo in a threshold is rejected). **If invalid, the old policy is kept** and an alert is raised. Without a valid policy at start-up the engine does not start.
 3. If `version` is not greater than the previous version, the load is rejected.
 4. The valid policy is swapped atomically (an event in flight completes with the old version).
 5. Every policy version is written to the `config_versions` table with its content and who loaded it; every decision carries `policy_version`. So the question "which rules was this decision made with?" can always be answered.
@@ -1103,7 +1122,7 @@ Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this pas
 | Indicators with no activity for 90 days | 90 days | Last IP octet masked |
 | Redis cache | TTLs in Section 17.2 | Deleted automatically |
 
-The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock).
+The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock; see "Periodic jobs" in Section 12.3).
 
 ### 20.4 Access and Transfer
 
@@ -1463,7 +1482,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-12 | panel backend | 004 | Command | `tests/e2e/test_approval_flow.py` |
 | FR-13 | panel | 015 | Observer | NFR-13 user test |
 | FR-14 | persistence `audit_log` | 014 | — | `tests/integration/test_audit_chain.py` |
-| FR-15 | engine `config/` | 011 | — | `tests/integration/test_policy_reload.py` |
+| FR-15 | engine `config/` | 011 | — | `tests/unit/test_policy_config.py`, `tests/integration/test_policy_reload.py` |
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
 | FR-18 | attack-sim replay | 006 | — | Demo step 7 |
@@ -1678,7 +1697,9 @@ What was chosen and a one-sentence rationale.
 | ADR-015 | Panel frontend technology | React, HTMX | Role 4 |
 | ADR-016 | Queue length limit + `reject-publish` + agent buffer | Unbounded queue, `drop-head` | Role 2 |
 | ADR-017 | Source-based confidence factor (`source_confidence`) | Equal weight for all sensors, processing the secondary sensor in a separate pipeline | Role 1 |
+| ADR-018 | `total` and `repeat_offender_bonus` in the score breakdown | Recompute in the panel, free-form explanation steps | Role 1 |
 | ADR-019 | Gateway container routing with ipset enforcement | Host DOCKER-USER chain | Role 2 |
+| ADR-020 | Action agent → gateway command channel (HTTP receiver on `mgmt_net`) | Shared network namespace, commands over RabbitMQ | Role 3 |
 
 ---
 
@@ -1686,7 +1707,7 @@ What was chosen and a one-sentence rationale.
 
 - [ ] Frontend: React or HTMX? (ADR-015)
 - [x] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week) **Decided (#6):** gateway container, ADR-019 (Proposed until re-run on Linux/macOS).
-- [ ] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated.
+- [x] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated. **Decided (ADR-004, accepted):** keep 80/50, derived from what the score can reach; re-evaluate once after QS-01/QS-03 (week 11).
 - [ ] Source of the public malicious IP list for replay demo mode.
 - [ ] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout.
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
@@ -1695,5 +1716,5 @@ What was chosen and a one-sentence rationale.
 - [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Recommendation (#9), awaiting the team decision:** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`, a different persona from the DMZ honeypots). Fake SMB is deferred as future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2). Tick this box once the team has decided.
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
-- [ ] Will ADR-018 (`ScoreBreakdown` fields) be accepted?
+- [x] Will ADR-018 (`ScoreBreakdown` fields) be accepted? **Decided:** accepted 2026-10-22; `total == score` enforced in the schema.
 - [ ] Plaintext password in the sensor-local log (#43): Section 20.2 masks in the sensor agent, and the HMAC key exists only there, so the log a honeypot writes (`cowrie.json`, the HTTP honeypot access log) still carries the real password. QS-11 says "no plaintext password in the database, logs or queues". Is the sensor-local log accepted as parser input (current implementation: shared volume with the agent only, never shipped), or must the honeypot mask earlier (the HMAC key would then have to exist on the honeypot as well)?
