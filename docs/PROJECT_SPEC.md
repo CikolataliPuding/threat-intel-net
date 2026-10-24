@@ -19,7 +19,7 @@
 | 2.8 | 2026-10-22 | ADR-018 accepted: Section 10.4 breakdown has `repeat_offender_bonus` and `total`, example corrected (89); Section 36: thresholds and ADR-018 closed; Section 35.1 adds ADR-018 |
 | 2.9 | 2026-10-23 | Engine core: Section 17.2 `normalization.max_clock_skew_seconds`; policy validated by `PolicyConfig` in `shared/schemas.py`; Section 28 unit test for policy loading |
 | 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
-| 2.11 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 36 plaintext password in the sensor-local log (#43) |
+| 2.11 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Section 36 plaintext password in the sensor-local log (#43) |
 
 ### How to read this document
 
@@ -1486,7 +1486,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
 | FR-18 | attack-sim replay | 006 | — | Demo step 7 |
-| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | QS-03 |
+| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | `tests/contract/test_authlog_parser.py`, QS-03 |
 | NFR-01 | whole pipeline | 002, 003, 008 | — | QS-01 |
 | NFR-02 | RabbitMQ, engine | 002, 012 | — | QS-02 |
 | NFR-04 | sensor-agent, registry | 009, 013 | Publish-Subscribe | QS-04 |
@@ -1495,8 +1495,8 @@ Which component satisfies each requirement, which decision justifies it, which p
 | NFR-07 | enrich | 006 | Circuit Breaker | QS-07 |
 | NFR-08 | persistence, logging | 014 | — | QS-08 |
 | NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09 |
-| NFR-10 | scoring | 017 | Strategy | QS-10 |
-| NFR-11 | sensor-agent `masking.py` | — | — | QS-11 |
+| NFR-10 | scoring | 017 | Strategy | QS-10 (`tests/security/test_spoof_and_reputation.py`) |
+| NFR-11 | sensor-agent `masking.py` | — | — | QS-11 (`tests/security/test_no_plaintext_password.py`) |
 | NFR-12 | RabbitMQ, engine | 003, 012, 016 | — | QS-12 |
 
 ---
