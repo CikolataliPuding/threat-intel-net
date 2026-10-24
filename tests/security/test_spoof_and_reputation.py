@@ -26,7 +26,8 @@ from threatnet_shared.enums import Outcome
 async def _decide(ctx: PipelineContext) -> tuple[int, Outcome]:
     pipeline = Pipeline([Scorer(WeightedScoringStrategy()), DecisionMaker(fixed_clock)])
     result = await pipeline.run(ctx)
-    assert result is not None and result.decision is not None
+    assert result is not None
+    assert result.decision is not None
     return result.decision.score, result.decision.outcome
 
 

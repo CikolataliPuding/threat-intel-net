@@ -1,7 +1,7 @@
 # ADR-013: Normalization at the edge (in the sensor agent)
 
-- **Status:** Proposed
-- **Date:** 2026-10-10
+- **Status:** Accepted (2026-10-24, team lead)
+- **Date:** 2026-10-10 (proposed), 2026-10-24 (accepted)
 - **Decision owner:** Honeypots, parsers, auth_log and security tests (Role 5)
 - **Related requirements:** FR-01, FR-05, FR-19, NFR-04, NFR-06, NFR-11
 - **Spec sections:** 7.2, 10.1, 12, 13.1, 18.2, 20.2, 25, 33

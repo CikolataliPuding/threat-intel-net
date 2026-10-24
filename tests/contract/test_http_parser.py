@@ -126,8 +126,10 @@ def test_missing_event_type_is_derived_from_the_line() -> None:
     parser = HttpParser()
     probe_event = parser.parse(json.dumps(probe))
     login_event = parser.parse(json.dumps(login))
-    assert probe_event is not None and probe_event.event_type == "http_probe"
-    assert login_event is not None and login_event.event_type == "login_failed"
+    assert probe_event is not None
+    assert probe_event.event_type == "http_probe"
+    assert login_event is not None
+    assert login_event.event_type == "login_failed"
 
 
 def test_naive_timestamp_is_treated_as_utc() -> None:
@@ -136,7 +138,8 @@ def test_naive_timestamp_is_treated_as_utc() -> None:
     event = HttpParser().parse(json.dumps(record))
     assert event is not None
     offset = event.timestamp.utcoffset()
-    assert offset is not None and offset.total_seconds() == 0
+    assert offset is not None
+    assert offset.total_seconds() == 0
 
 
 @pytest.mark.parametrize(

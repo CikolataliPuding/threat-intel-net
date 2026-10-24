@@ -75,7 +75,8 @@ async def test_heavy_auth_log_failures_never_become_a_block() -> None:
         ctx = await normalizer.normalize(raw, amqp_user_id="auth-01")
         assert ctx is not None
         result = await pipeline.run(ctx)
-        assert result is not None and result.decision is not None
+        assert result is not None
+        assert result.decision is not None
         assert result.event.source_confidence == 0.5
         outcomes.append(result.decision.outcome)
     assert Outcome.AUTO_BLOCK not in outcomes
@@ -96,5 +97,6 @@ async def test_the_same_ip_is_blocked_once_two_honeypots_also_see_it() -> None:
         ctx = await normalizer.normalize(raw, amqp_user_id=raw.sensor_id)
         assert ctx is not None
         last = await pipeline.run(ctx)
-    assert last is not None and last.decision is not None
+    assert last is not None
+    assert last.decision is not None
     assert last.decision.outcome is Outcome.AUTO_BLOCK

@@ -98,7 +98,8 @@ def test_december_line_read_in_january_belongs_to_the_previous_year() -> None:
 def test_sensor_id_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SENSOR_ID", "auth-07")
     event = AuthLogParser(now=lambda: NOW).parse(LINES[0])
-    assert event is not None and event.sensor_id == "auth-07"
+    assert event is not None
+    assert event.sensor_id == "auth-07"
 
 
 def test_missing_sensor_id_is_a_startup_error(monkeypatch: pytest.MonkeyPatch) -> None:

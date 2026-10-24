@@ -11,13 +11,12 @@ Access log line (``HTTP_HONEYPOT_LOG_PATH``)::
      "event_type": "login_failed", "rules": [], "method": "POST", "path": "/wp-login.php",
      "query": "", "user_agent": "...", "username": "admin", "password": "..."}
 
-DECISION (#43, agreed with the project owner): the credential fields of a login POST are
+DECISION (#43, decided by the team lead, Section 20.2): the credential fields of a login POST are
 written to this access log in clear, exactly like Cowrie writes the password into
 ``cowrie.json``. The sensor agent masks them in the parser (Section 20.2, ``masking.py``), and
 the HMAC key exists only on the agent (Section 20.2). The access log is therefore sensor-local
 INPUT: it must stay on a volume shared only with the agent and is never published or shipped.
-Section 26 (QS-11) reads as if logs could never contain a password; this is raised as an open
-decision in Section 36.
+QS-11 (Section 26) excepts this sensor-local log; Section 36 records the decision.
 
 Security notes:
 * ``X-Forwarded-For`` is NOT trusted; the source IP is the TCP peer (T-03, anti-spoofing).

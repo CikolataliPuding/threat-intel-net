@@ -86,7 +86,8 @@ async def test_passwords_do_not_survive_parser_and_engine(
         assert ctx is not None
         published.append(ctx.event.model_dump_json())  # what the engine stores
         result = await pipeline.run(ctx)
-        assert result is not None and result.decision is not None
+        assert result is not None
+        assert result.decision is not None
         published.append(result.decision.model_dump_json())  # decisions and audit payloads
 
     everything = "\n".join(published) + caplog.text

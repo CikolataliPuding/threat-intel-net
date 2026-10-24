@@ -24,7 +24,7 @@ The values describe one consistent host (Ubuntu 22.04 LTS: OpenSSH 8.9p1, kernel
 ## For Role 2 (docker-compose, not changed here)
 
 - Mount `sensors/cowrie/etc/cowrie.cfg` and `userdb.txt` into `/cowrie/etc/` (read-only).
-- Share the log directory `/cowrie/var/log/cowrie` with the sensor agent (read-only on the agent side).
+- Share the log directory `/cowrie/var/log/cowrie` with the sensor agent only (read-only on the agent side). It contains plaintext passwords, so no other container mounts it (spec Section 20.2).
 - Cowrie listens on 2222; publish it as 22 on the honeypot network.
 
 ## Not covered yet
