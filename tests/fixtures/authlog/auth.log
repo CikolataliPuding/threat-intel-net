@@ -1,0 +1,10 @@
+Oct 10 09:00:01 web-prod-01 sshd[1201]: Failed password for root from 203.0.113.9 port 51234 ssh2
+Oct 10 09:00:02 web-prod-01 sshd[1203]: Invalid user admin from 203.0.113.9 port 51240
+Oct 10 09:00:03 web-prod-01 sshd[1203]: Failed password for invalid user admin from 203.0.113.9 port 51240 ssh2
+Oct  9 23:59:59 web-prod-01 sshd[1210]: Failed password for deploy from 2001:db8::7 port 40022 ssh2
+2026-10-10T09:00:05.123456+03:00 web-prod-01 sshd[1215]: Failed password for ubuntu from 198.51.100.4 port 33000 ssh2
+Oct 10 09:00:06 web-prod-01 sshd[1216]: Accepted publickey for deploy from 198.51.100.20 port 50111 ssh2: RSA SHA256:abc
+Oct 10 09:00:07 web-prod-01 sshd[1217]: Connection closed by authenticating user root 203.0.113.9 port 51234 [preauth]
+Oct 10 09:00:08 web-prod-01 CRON[1220]: pam_unix(cron:session): session opened for user root
+Oct 10 09:00:09 web-prod-01 sshd[1221]: Failed password for root from not-an-ip port 1 ssh2
+this is not a log line
