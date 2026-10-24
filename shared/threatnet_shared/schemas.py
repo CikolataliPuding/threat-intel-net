@@ -7,7 +7,8 @@ RULE: A schema change requires an ADR and must be additive only
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any
+from ipaddress import IPv4Network, IPv6Network
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -152,3 +153,111 @@ class Heartbeat(Base):
     buffer_bytes: int = 0
     events_since_last: int = 0
     timestamp: datetime
+
+
+# --- Policy configuration (policy/policy.yaml, Section 17.2; validated on every load, Section 17.3) ---
+# Strict on purpose: a typo in a threshold or weight must be rejected, not silently ignored
+# (ADR-011: a new key needs a code change first, then the file change). `enrichment` stays open
+# for keys owned by the enrichment code (e.g. `rate_limits`, ADR-006).
+
+_WEIGHT_TOLERANCE = 1e-6
+
+
+class _StrictConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class WindowsConfig(_StrictConfig):
+    behavior_seconds: int = Field(ge=1)
+    spread_seconds: int = Field(ge=1)
+
+
+class ScoringWeights(_StrictConfig):
+    behavior: float = Field(ge=0.0, le=1.0)
+    reputation: float = Field(ge=0.0, le=1.0)
+    spread: float = Field(ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _sum_to_one(self) -> ScoringWeights:
+        if abs(self.behavior + self.reputation + self.spread - 1.0) > _WEIGHT_TOLERANCE:
+            raise ValueError("scoring weights must add up to 1.0")
+        return self
+
+
+class RepeatedEventScore(_StrictConfig):
+    """`login_failed: { base: 20, per_event: 2, max: 50 }` (Section 13.3)."""
+
+    base: Score
+    per_event: int = Field(ge=0)
+    max: Score
+
+
+class ScoringConfig(_StrictConfig):
+    strategy: str
+    weights: ScoringWeights
+    repeat_offender_bonus: int = Field(ge=0)
+    event_scores: dict[str, Score | RepeatedEventScore]
+    unknown_event_score: Score
+    spread_scores: dict[str, Score]
+    source_confidence: dict[str, float]
+
+    @model_validator(mode="after")
+    def _check_tables(self) -> ScoringConfig:
+        for key in self.spread_scores:
+            if not key.rstrip("+").isdigit() or ("+" in key and not key.endswith("+")):
+                raise ValueError(f"spread_scores key {key!r} must be a count like '2' or '3+'")
+        if "default" not in self.source_confidence:
+            raise ValueError("source_confidence needs a 'default' entry")
+        if any(not 0.0 <= v <= 1.0 for v in self.source_confidence.values()):
+            raise ValueError("source_confidence values must be between 0 and 1")
+        return self
+
+
+class DecisionConfig(_StrictConfig):
+    auto_block_threshold: Score
+    approval_threshold: Score
+    approval_timeout_minutes: int = Field(ge=1)
+    zone_rules: dict[str, Literal["score_based", "alert"]]
+
+    @model_validator(mode="after")
+    def _ordered_thresholds(self) -> DecisionConfig:
+        if self.approval_threshold >= self.auto_block_threshold:
+            raise ValueError("approval_threshold must be below auto_block_threshold")
+        return self
+
+
+class TtlConfig(_StrictConfig):
+    initial_seconds: int = Field(ge=1)
+    multiplier: float = Field(ge=1.0)
+    max_seconds: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _max_not_below_initial(self) -> TtlConfig:
+        if self.max_seconds < self.initial_seconds:
+            raise ValueError("ttl.max_seconds must not be below ttl.initial_seconds")
+        return self
+
+
+class EnrichmentConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    skip_external_for_event_types_only: list[str]
+    virustotal_when_abuseipdb_between: tuple[Score, Score]
+    cache_ttl_seconds: dict[str, int]
+    timeout_seconds: float = Field(gt=0)
+    circuit_breaker: dict[str, int]
+
+
+class NormalizationConfig(_StrictConfig):
+    max_clock_skew_seconds: int = Field(ge=0)
+
+
+class PolicyConfig(_StrictConfig):
+    version: int = Field(ge=1)
+    windows: WindowsConfig
+    scoring: ScoringConfig
+    decision: DecisionConfig
+    ttl: TtlConfig
+    enrichment: EnrichmentConfig
+    normalization: NormalizationConfig
+    whitelist_static: list[IPv4Network | IPv6Network]
