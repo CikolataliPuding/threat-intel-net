@@ -420,7 +420,7 @@ Three base Docker networks are used (the fourth, the internal network, is in Sec
 | Network | Contents | Purpose |
 |---|---|---|
 | `attacker_net` | Attacker containers, gateway | Simulated "internet" |
-| `dmz_net` | Honeypots, sensor agents, gateway | The zone where sensors live |
+| `dmz_net` | Honeypots, gateway | The zone where sensors live |
 | `mgmt_net` | RabbitMQ, engine, Redis, PostgreSQL, panel, action-agent, sensor agents, gateway | Management plane; the attacker cannot reach it |
 
 Traffic from attacker containers to the DMZ is **routed through the gateway container** (with `ip route` in the attacker container; requires the `NET_ADMIN` capability). On the gateway:
@@ -442,6 +442,8 @@ A fourth network is added to the lab topology:
 | Network | Contents | Purpose |
 |---|---|---|
 | `internal_net` | Internal honeypot (`ssh-int-01`), "insider" attacker container, simulated user machine | Organization's internal network; lateral movement detection |
+
+Sensor agents, internal and DMZ alike, read their honeypot's log from a volume and are attached only to `mgmt_net`, so they cannot bridge a sensor zone and the management plane.
 
 Every sensor has a **zone**: `dmz` or `internal`. The zone is taken from the **sensor registry** (Section 12), not from the sensor's own claim; this way a compromised sensor cannot present itself as being in a different zone.
 
