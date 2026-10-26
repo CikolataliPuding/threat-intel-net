@@ -1,7 +1,7 @@
 # ADR-020: Command channel between the action agent and the gateway
 
-- **Status:** Proposed
-- **Date:** 2026-10-05 (updated 2026-10-23 with the Role 2 review of #96)
+- **Status:** Accepted (2026-10-26, team lead)
+- **Date:** 2026-10-05 (updated 2026-10-23 with the Role 2 review of #96), accepted 2026-10-26
 - **Decision owner:** Enrichment, data and security (Role 3), with Infrastructure (Role 2)
 - **Related requirements:** FR-10, FR-11, NFR-01, NFR-03; threats T-06, T-09, T-11; ADR-005, ADR-019
 
