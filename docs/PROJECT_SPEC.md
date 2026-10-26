@@ -397,7 +397,8 @@ threat-intel-net/
 │   └── wait_healthy.sh        # Wait for health check during rolling updates (Section 18.3)
 ├── attack-sim/                # Scenario scripts (demo_bruteforce.py), load generator, latency test
 ├── ops/
-│   └── prometheus.yml
+│   ├── prometheus.yml
+│   └── grafana/               # Provisioned datasource and quality-scenario dashboard (#12)
 ├── docs/
 │   ├── adr/
 │   ├── uml/
