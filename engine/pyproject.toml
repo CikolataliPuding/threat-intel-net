@@ -7,7 +7,7 @@ name = "threatnet-engine"
 version = "0.1.0"
 description = "Analysis engine (PROJECT_SPEC Section 13)"
 requires-python = ">=3.12"
-dependencies = ["threatnet-shared"]
+dependencies = ["threatnet-shared", "redis>=5.0", "pyyaml>=6.0"]
 
 [tool.setuptools.packages.find]
 include = ["threatnet_engine*"]

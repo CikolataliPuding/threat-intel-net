@@ -19,6 +19,8 @@
 | 2.8 | 2026-10-22 | ADR-018 accepted: Section 10.4 breakdown has `repeat_offender_bonus` and `total`, example corrected (89); Section 36: thresholds and ADR-018 closed; Section 35.1 adds ADR-018 |
 | 2.9 | 2026-10-23 | Engine core: Section 17.2 `normalization.max_clock_skew_seconds`; policy validated by `PolicyConfig` in `shared/schemas.py`; Section 28 unit test for policy loading |
 | 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
+| 2.11 | 2026-10-24 | First end-to-end run: Section 11 work queues are quorum queues (`x-delivery-limit`); Section 13.1 window member format; Section 17.1 broker admin, lab sensor password, `RAW_EVENTS_MAX_LENGTH`, `ENGINE_DEDUP_TTL_S`; Sections 8 and 30.3 lab scripts and targets |
+| 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
 
 ### How to read this document
 
@@ -389,8 +391,10 @@ threat-intel-net/
 │   ├── policy_reload.py       # Publish a config.reload message (Section 17.3)
 │   ├── verify_audit_chain.py  # Verify the audit log hash chain (ADR-014)
 │   ├── gen_json_schema.py     # Generate shared/json_schema/ from schemas.py (`make schemas`)
+│   ├── lab_setup.py           # Lab bootstrap: broker users, approved lab sensors (`make lab-setup`)
+│   ├── watch_decisions.py     # Live decisions and alerts in the terminal until the panel exists
 │   └── wait_healthy.sh        # Wait for health check during rolling updates (Section 18.3)
-├── attack-sim/                # Scenario scripts, load generator, latency test
+├── attack-sim/                # Scenario scripts (demo_bruteforce.py), load generator, latency test
 ├── ops/
 │   └── prometheus.yml
 ├── docs/
@@ -496,6 +500,16 @@ Cowrie mapping:
 | `cowrie.command.input` | `command` (`details.input`) |
 | `cowrie.session.file_download` | `file_download` (`details.url`, `details.shasum`) |
 
+HTTP honeypot mapping (`sensors/http-honeypot`, `parsers/http_parser.py`):
+
+| Request | `event_type` |
+|---|---|
+| Any request to a decoy or unknown path (`/admin`, `/wp-login.php`, `/.env`, ...) | `http_probe` |
+| Credential POST to a decoy login form (`/admin`, `/wp-login.php`) | `login_failed` (`details.username`, masked password) |
+| A request carrying a known attack pattern (path traversal, SQL injection, log4shell, ...) | `http_exploit_attempt` (`details.rules` names the patterns) |
+
+An attack pattern wins over a credential POST. A credential POST is `login_failed` and not `http_exploit_attempt` because `login_failed` is scored per attempt (Section 13.3, 20 + 2 per event, at most 50) while `http_exploit_attempt` is a flat 60, which would over-score ordinary brute force (#43).
+
 ### 10.2 NormalizedEvent (inside the pipeline)
 
 `RawEvent` + the following fields:
@@ -598,6 +612,7 @@ Rules:
 - **Security:** All connections use TLS (`amqps`). Every service and every sensor has its own user; permissions follow the principle of least privilege (sensors can only write, see Section 12.2).
 - **Publisher confirms:** The sensor agent and the engine verify with a confirm that the broker accepted the message; if no confirm arrives the message is written to the buffer.
 - **Overflow policy:** `x-max-length` and `x-overflow: reject-publish` on the `raw-events` queue. If the queue is full the publish is rejected and the agent switches to its local buffer (ADR-016).
+- **Work queues are quorum queues.** `raw-events` and `actions` are declared as quorum queues (durable, as required) with `x-delivery-limit: 3` and a dead-letter route to `<queue>.dlq`: the broker counts deliveries, so "to the DLQ after 3 failed attempts" needs no application bookkeeping. A message that can never succeed (invalid, rejected event) is rejected without requeue and goes to the DLQ at once.
 
 ---
 
@@ -663,7 +678,7 @@ class Filter(Protocol):
 5. Whitelist check (set in Redis + CIDR list) → `is_whitelisted`.
 6. Write `received_at`. Take `sensor_zone` and `sensor_status` from the sensor registry (cached in Redis, Section 12). If `user_id` ≠ `sensor_id`, reject the event and raise a security alert. Take `source_confidence` from the policy (`scoring.source_confidence`); 0 if the sensor is `QUARANTINED` or `DISABLED`.
 7. Update the Redis sliding window counters:
-   - `win:events:{ip}` → sorted set, events in the last 10 minutes; member = `event_id`, score = event timestamp
+   - `win:events:{ip}` → sorted set, events in the last 10 minutes; member = `<event_type>|<event_id>` (the type is needed for the behaviour score), score = event timestamp
    - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes; member = `sensor_id`, score = latest event timestamp
    Using `event_id` / `sensor_id` as the member makes the update idempotent: an event redelivered after a crash between this step and the database write is added again with the same member and is not counted twice (Section 11, Rule 7).
 
@@ -898,6 +913,10 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | Variable | Service | Example / default | Description |
 |---|---|---|---|
 | `RABBITMQ_URL` | all | `amqps://engine:***@rabbitmq:5671/` | Service-specific user |
+| `RABBITMQ_ADMIN_USER` / `RABBITMQ_ADMIN_PASSWORD` | rabbitmq, `tools/lab_setup.py` | `admin` / — | Broker bootstrap only; no service connects with it |
+| `LAB_SENSOR_PASSWORD` | `tools/lab_setup.py`, attack-sim | — | Lab only: password of the lab sensor users until `sensor_admin.py` issues per-sensor credentials (#47) |
+| `RAW_EVENTS_MAX_LENGTH` | engine | `100000` | `x-max-length` of `raw-events` (ADR-016; final value after the load test) |
+| `ENGINE_DEDUP_TTL_S` | engine | `86400` | Interim: how long a processed `event_id` is remembered in Redis until `events.event_id` is UNIQUE in PostgreSQL (#87) |
 | `REDIS_URL` | engine, panel, action-agent | `redis://redis:6379/0` | |
 | `DATABASE_URL` | engine, panel, action-agent | `postgresql+asyncpg://...` | Service-specific DB role |
 | `ABUSEIPDB_API_KEY` | engine | — | Never committed |
@@ -918,6 +937,8 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `SENSOR_BUFFER_MAX_MB` | sensor-agent | `100` | |
 | `HEARTBEAT_INTERVAL_S` | sensor-agent | `30` | |
 | `PASSWORD_HMAC_KEY` | sensor-agent | — | Section 20 |
+| `HTTP_HONEYPOT_LOG_PATH` | http-honeypot | `/var/log/http-honeypot/access.json` | JSON access log the HTTP sensor agent tails (`SENSOR_LOG_PATH` of that agent). Sensor-local: contains the credential fields of login POSTs in clear (Section 36) |
+| `HTTP_HONEYPOT_PUBLIC_PORT` | http-honeypot | `80` | Port reported as `dst_port`; the container itself listens on 8080 and Compose maps the public port. The honeypot also reads `SENSOR_ID` |
 | `FIREWALL_ADAPTER` | action-agent | `ipset` | `ipset` \| `dryrun` |
 | `IPSET_NAME` | action-agent | `threatnet_block` | |
 | `PANEL_SECRET_KEY` | panel | — | Session signing |
@@ -1098,6 +1119,8 @@ The sensor agent transforms the password **before** sending it to the message br
 
 Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this password?" are possible, but the password itself cannot be recovered. The key exists only on the sensor agents.
 
+**Sensor-local log (decided, #43):** the log a honeypot writes for its agent (`cowrie.json`, the HTTP honeypot access log) still contains the real password, because masking happens in the agent and the HMAC key exists only there. This log is parser **input**, not storage: it lives on a volume shared only between the honeypot and its agent, is never published, shipped or backed up, and nothing else mounts it. Masking in the honeypot instead would put the HMAC key on the most exposed container (T-09).
+
 ### 20.3 Retention Periods
 
 | Data | Period | At the end of the period |
@@ -1138,6 +1161,7 @@ Every AI agent and developer handles failures according to this table; they do n
 | Panel | Crashed | Health check | The system keeps working autonomously; pending decisions wait until timeout | Restart |
 | `policy.yaml` | Invalid | Validation error | Old policy kept, alert | File is fixed |
 | Poison message | Cannot be parsed | Validation error | To the `*.dlq` queue after 3 attempts | DLQ counter on the panel; manual review |
+| Sensor parser | A sensor log line is malformed or incomplete (not JSON, no source IP, no valid timestamp) | The parser returns `None` | The line is skipped, the agent keeps tailing, no event is published | Fix the parser or the honeypot; the original line stays in the sensor's own log |
 | Clock skew | Sensor clock ahead | `timestamp` > receive time + 60 s | Event rejected, sensor warning | Sensor NTP configuration |
 
 General rule: **Write first, then publish, ack last.** If a step fails no ack is sent; the message is redelivered and idempotency prevents double processing.
@@ -1376,7 +1400,7 @@ Each scenario uses the SEI format: **source → stimulus → environment → res
 | QS-08 | NFR-08 | A randomly selected block | The chain event → enrichment → score breakdown → policy version → action can be traced from the panel | Manual inspection |
 | QS-09 | NFR-09 | A sensor without credentials, or a quarantined one, injects heavy fake events | 0 blocks; unauthorized connection rejected; quarantined events `MONITOR` | `tests/security/test_rogue_sensor.py` |
 | QS-10 | NFR-10 | (a) SYN-only scan with a spoofed source IP, (b) a single connection from an IP with reputation 100 | Neither becomes `AUTO_BLOCK` | `tests/security/test_spoof_and_reputation.py` |
-| QS-11 | NFR-11 | Search the system for passwords | No plaintext password in the database, logs or queues | `grep` with a known password + DB query |
+| QS-11 | NFR-11 | Search the system for passwords | No plaintext password in the database, logs or queues (the sensor-local honeypot log, which is parser input, is excepted, Section 20.2) | `grep` with a known password + DB query |
 | QS-12 | NFR-12 | `load_gen.py` publishes 1000 events/s for 60 s | Loss 0; queue depth returns to zero afterwards | Metrics |
 
 Results are reported as tables and charts under `docs/quality/`; if a measured value misses the target, it is added to the ATAM risk list as a **finding**, not hidden.
@@ -1454,11 +1478,11 @@ Which component satisfies each requirement, which decision justifies it, which p
 
 | Requirement | Component(s) | ADR | Pattern | Verification |
 |---|---|---|---|---|
-| FR-01 | honeypots, sensor-agent parsers | 013 | Adapter (parser) | `tests/contract/test_parsers.py` |
+| FR-01 | honeypots, sensor-agent parsers | 013 | Adapter (parser) | `tests/contract/test_parsers.py`, `tests/contract/test_cowrie_parser.py`, `tests/contract/test_http_parser.py`, `tests/unit/test_http_honeypot.py`, `tests/unit/test_http_classify.py` |
 | FR-02 | sensor-agent `buffer.py` | 002, 016 | Publish-Subscribe | `tests/integration/test_agent_buffer.py` |
 | FR-03 | sensor-agent `heartbeat.py`, engine `registry/` | 009 | — | `tests/integration/test_registry.py` |
 | FR-04 | engine `registry/`, normalizer | 009 | — | QS-09 |
-| FR-05 | engine `normalize/`, `shared/` schemas | 013 | Pipes and Filters | `tests/unit/test_normalizer.py`, `tests/contract/test_schemas.py` |
+| FR-05 | engine `normalize/`, `shared/` schemas, engine `main.py` | 013 | Pipes and Filters | `tests/unit/test_normalizer.py`, `tests/unit/test_engine_handle.py`, `tests/contract/test_schemas.py` |
 | FR-06 | engine `enrich/adapters/` | 006 | Adapter, Factory | `tests/unit/test_private_ip_never_external.py` |
 | FR-07 | `cache.py`, `rate_limiter.py`, `circuit_breaker.py` | 006 | Cache-Aside, Circuit Breaker | `tests/unit/test_circuit_breaker.py`, QS-07 |
 | FR-08 | engine `score/` | 004, 017 | Strategy | `tests/unit/test_weighted_scoring.py` |
@@ -1472,7 +1496,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
 | FR-18 | attack-sim replay | 006 | — | Demo step 7 |
-| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | QS-03 |
+| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | `tests/contract/test_authlog_parser.py`, QS-03 (`tests/security/test_authlog_never_blocks.py`) |
 | NFR-01 | whole pipeline | 002, 003, 008 | — | QS-01 |
 | NFR-02 | RabbitMQ, engine | 002, 012 | — | QS-02 |
 | NFR-04 | sensor-agent, registry | 009, 013 | Publish-Subscribe | QS-04 |
@@ -1480,9 +1504,9 @@ Which component satisfies each requirement, which decision justifies it, which p
 | NFR-06 | engine, registry, config | 011, 012, 013 | — | QS-06 |
 | NFR-07 | enrich | 006 | Circuit Breaker | QS-07 |
 | NFR-08 | persistence, logging | 014 | — | QS-08 |
-| NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09 |
-| NFR-10 | scoring | 017 | Strategy | QS-10 |
-| NFR-11 | sensor-agent `masking.py` | — | — | QS-11 |
+| NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09, `tests/unit/test_engine_handle.py` (impersonation) |
+| NFR-10 | scoring | 017 | Strategy | QS-10 (`tests/security/test_spoof_and_reputation.py`) |
+| NFR-11 | sensor-agent `masking.py` | — | — | QS-11 (`tests/security/test_no_plaintext_password.py`) |
 | NFR-12 | RabbitMQ, engine | 003, 012, 016 | — | QS-12 |
 
 ---
@@ -1545,6 +1569,9 @@ Rules:
 | `make demo` | Reset and prepare the demo environment |
 | `make audit-verify` | Verify the audit log hash chain |
 | `make schemas` | Regenerate the JSON Schema files after a `schemas.py` change |
+| `make lab-setup` | Create the broker users and register the lab sensors as approved |
+| `make watch` | Print the engine's decisions and alerts live |
+| `make demo-attack` | Run the brute-force scenario (and an insider contact) against the broker |
 
 ### 30.4 CI (`.github/workflows/ci.yml`)
 
@@ -1699,7 +1726,8 @@ What was chosen and a one-sentence rationale.
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
 - [ ] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified?
 - [ ] Is Prometheus mandatory, or is the panel's health screen enough?
-- [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)?
+- [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Recommendation (#9), awaiting the team decision:** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`, a different persona from the DMZ honeypots). Fake SMB is deferred as future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2). Tick this box once the team has decided.
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
 - [x] Will ADR-018 (`ScoreBreakdown` fields) be accepted? **Decided:** accepted 2026-10-22; `total == score` enforced in the schema.
+- [x] Plaintext password in the sensor-local log (#43): Section 20.2 masks in the sensor agent, and the HMAC key exists only there, so the log a honeypot writes (`cowrie.json`, the HTTP honeypot access log) still carries the real password. QS-11 says "no plaintext password in the database, logs or queues". Is the sensor-local log accepted as parser input (current implementation: shared volume with the agent only, never shipped), or must the honeypot mask earlier (the HMAC key would then have to exist on the honeypot as well)? **Decided (team lead, 2026-10-24):** accepted as parser input on an agent-only volume; Sections 20.2 and 26 (QS-11) updated.
