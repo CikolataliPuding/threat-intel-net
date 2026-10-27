@@ -81,8 +81,9 @@ be enforced; local adapters still run.
 
 ## 2. Automatic block (decision → firewall, Sections 13.5 and 14)
 
-Covers: write-then-publish-then-ack, idempotent redelivery, whitelist re-check, retries with
-`BLOCK_FAILED`, TTL expiry, and gateway restart reconciliation.
+Covers: write-then-publish-then-ack, idempotent redelivery, whitelist re-check, the ADR-020
+retry rule (`5xx`, `503` and transport errors retried, `4xx` not), `BLOCK_FAILED`, TTL expiry,
+and gateway restart reconciliation.
 
 ```mermaid
 sequenceDiagram
@@ -95,7 +96,7 @@ sequenceDiagram
     participant GW as Gateway receiver<br/>(ipset)
     participant UI as Panel
 
-    EN->>DB: BEGIN; decision + breakdown + enrichment + audit row; COMMIT
+    EN->>DB: one transaction: decision + breakdown + enrichment + audit row
     EN->>MQ: publish decision (decisions exchange)
     EN->>MQ: publish BlockCommand (actions queue)
     EN->>MQ: ack raw event
@@ -112,13 +113,17 @@ sequenceDiagram
             AA->>DB: actions(status = skipped_whitelisted) + audit row
             AA->>MQ: alert "whitelisted IP reached the action agent" (engine bug)
         else not whitelisted
-            loop up to 4 attempts, waits 1 s, 2 s, 4 s
-                AA->>GW: POST /block {ip, ttl_seconds} -> ipset add ... timeout ttl -exist
-                GW-->>AA: ok / error
+            loop up to 4 attempts while the answer is 5xx, 503 or a transport error (waits 1 s, 2 s, 4 s)
+                AA->>GW: POST /block {ip, ttl_seconds} + bearer token -> ipset add ... timeout ttl -exist
+                GW-->>AA: 200 / 400 / 401 / 503 / 500
             end
-            alt success
-                AA->>DB: actions(executed, executed_at, expires_at) + indicator BLOCKED, block_count + 1 + audit row
-            else still failing
+            alt 200
+                AA->>DB: actions(executed, executed_at, expires_at) + indicator BLOCKED + audit row
+                Note over AA,DB: block_count + 1 only if the IP had no unexpired block (Section 14)
+            else 4xx (bad input or token): no retry
+                AA->>DB: actions(failed) + indicator BLOCK_FAILED + audit row
+                AA->>MQ: alert BLOCK_FAILED (high priority)
+            else still 5xx / 503 / transport error after 3 retries
                 AA->>DB: actions(failed) + indicator BLOCK_FAILED + audit row
                 AA->>MQ: alert BLOCK_FAILED (high priority)
             end
@@ -131,12 +136,20 @@ sequenceDiagram
         AA->>DB: indicators BLOCKED whose last block expires_at <= now -> EXPIRED + audit row
     end
 
-    opt gateway restarted (boot_id changed, ADR-019)
-        AA->>GW: GET /health -> new boot_id
-        AA->>DB: active blocks (expires_at > now)
-        loop each active block
-            AA->>GW: POST /block {ip, ttl_seconds = expires_at - now}
+    loop every GATEWAY_CHECK_INTERVAL_S
+        AA->>GW: GET /health (no token)
+        alt 503, rules_loaded false
+            GW-->>AA: boot_id, rules_loaded false
+            Note over AA: gateway not ready: wait for the next check
+        else 200, boot_id unchanged
+            GW-->>AA: same boot_id
+        else 200, boot_id changed (gateway restarted, set empty, ADR-019 and ADR-020)
+            GW-->>AA: new boot_id
+            AA->>DB: active blocks (expires_at > now)
+            loop each active block
+                AA->>GW: POST /block {ip, ttl_seconds = expires_at - now} (remaining TTL, ADR-005)
+            end
+            AA->>MQ: alert "gateway restarted, N blocks re-applied"
         end
-        AA->>MQ: alert "gateway restarted, N blocks re-applied"
     end
 ```
