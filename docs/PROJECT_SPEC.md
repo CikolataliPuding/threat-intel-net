@@ -21,7 +21,7 @@
 | 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
 | 2.11 | 2026-10-24 | First end-to-end run: Section 11 work queues are quorum queues (`x-delivery-limit`); Section 13.1 window member format; Section 17.1 broker admin, lab sensor password, `RAW_EVENTS_MAX_LENGTH`, `ENGINE_DEDUP_TTL_S`; Sections 8 and 30.3 lab scripts and targets |
 | 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
-| 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram follows the code (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP |
+| 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
 
 ### How to read this document
 
@@ -1306,7 +1306,7 @@ classDiagram
     FirewallAdapter <|.. DryRunFirewallAdapter
 ```
 
-The `Normalizer` is the entry stage: it turns a `RawEvent` into the `PipelineContext`, and its I/O goes through the five ports shown (Redis implementations today, fakes in tests). Every later stage is a `Filter`. Persisting and publishing are done by the engine's message handler after the pipeline (ADR-008). Detailed diagrams, with what is built and what is planned: [`docs/uml/logical-view.md`](/docs/uml/logical-view.md).
+The `Normalizer` is the entry stage: it turns a `RawEvent` into the `PipelineContext`, and its I/O goes through the five ports shown (Redis and PostgreSQL behind them, fakes in tests). Every later stage is a `Filter`. Persisting and publishing are done by the engine's message handler after the pipeline (ADR-008). Detailed target-design diagrams (engine, action agent, activity, indicator states) and the implementation status: [`docs/uml/logical-view.md`](/docs/uml/logical-view.md).
 
 ### 24.2 Sequence diagram — from brute-force to automatic block
 
@@ -1747,7 +1747,7 @@ What was chosen and a one-sentence rationale.
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
 - [ ] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified?
 - [ ] Is Prometheus mandatory, or is the panel's health screen enough?
-- [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Recommendation (#9), awaiting the team decision:** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`, a different persona from the DMZ honeypots). Fake SMB is deferred as future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2). Tick this box once the team has decided.
+- [x] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Decided (team lead, 2026-10-27, #9):** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`) with its **own persona**, different from the DMZ honeypots (Section 9.2: an attractive internal name such as `db-backup-02`). Fake SMB is future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2).
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
 - [x] Will ADR-018 (`ScoreBreakdown` fields) be accepted? **Decided:** accepted 2026-10-22; `total == score` enforced in the schema.

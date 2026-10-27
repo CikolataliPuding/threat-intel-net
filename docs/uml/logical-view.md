@@ -1,60 +1,113 @@
 # Logical view: class, activity and indicator state diagrams
 
 Detail for PROJECT_SPEC Section 7.3 (logical view of the 4+1 model) and Sections 24.1 and 24.3.
-Mermaid source; GitHub renders it. The diagrams follow the code in `engine/threatnet_engine/`
-as of #108 and #109; parts that are specified but not built yet are marked **planned** with the
-PR or issue that brings them. The physical and development views are in
+Mermaid source; GitHub renders it. The diagrams show the **target design**, the system as it is
+specified to be at the end of the project, not a snapshot of the code. Which parts are built is
+listed once, in the [status table](#implementation-status) at the end, so the diagrams do not
+change every time a PR lands. The physical and development views are in
 [`component-and-deployment.md`](component-and-deployment.md), the containers in
 [`c4-context-and-containers.md`](c4-context-and-containers.md).
 
-Owner: Role 1 (team lead). Update this file in the same PR as any change to a class, protocol or
-state named here.
+Owner: Role 1 (team lead). Update the diagrams when the design changes (an ADR, a new interface
+or state); update the status table when a part is built.
 
-## Class diagram: engine core
+## Class diagram: analysis engine
 
 The engine is a modular monolith (ADR-008): one process, stages behind fixed interfaces. The
 `Normalizer` is the entry stage. It turns a `RawEvent` into a `NormalizedEvent` and creates the
-`PipelineContext`; every later stage is a `Filter` on that context. All I/O of the normalizer
-goes through five ports (protocols), implemented today by Redis classes (`state/redis_store.py`)
-and in tests by fakes (`tests/unit/engine_fakes.py`). Persisting, publishing and acking are done
-by `Engine` in `main.py`, after the pipeline ("I/O at the edges", ADR-008); the spec's
-`Persister` and `Publisher` stages are this code.
+`PipelineContext`; every later stage is a `Filter` on that context. The stages do no I/O of their
+own: they use ports (protocols), and the message handler persists, publishes and acks after the
+pipeline ("I/O at the edges", ADR-008).
 
 ```mermaid
 classDiagram
     direction LR
 
-    class Engine {
-        +settings: Settings
-        +topology: Topology
-        +handle(message) async
-        +run() async
-        +watch_policy() async
-        +current_policy() PolicyConfig
+    class MessageHandler {
+        +handle(message)
     }
     class PolicyStore {
-        +current: LoadedPolicy
-        +reload_if_changed() ReloadResult
-        +reload() ReloadResult
+        +current() PolicyConfig
+        +reload()
     }
-    class LoadedPolicy {
-        +config: PolicyConfig
-        +raw: dict
-        +version: int
-    }
-
     class Normalizer {
-        +normalize(raw: RawEvent, amqp_user_id) PipelineContext | None
+        +normalize(raw, amqp_user_id) PipelineContext
     }
-    class EventRejected {
-        <<exception>>
-        +reason: str
-        +security_alert: bool
+    class PipelineContext {
+        +event: NormalizedEvent
+        +window: WindowSnapshot
+        +policy: PolicyConfig
+        +indicator: IndicatorSnapshot
+        +enrichment: EnrichmentResult
+        +breakdown: ScoreBreakdown
+        +decision: Decision
+    }
+    class Filter {
+        <<protocol>>
+        +process(ctx) PipelineContext
+    }
+    class Pipeline {
+        +run(ctx) PipelineContext
+    }
+    class Enricher
+    class Scorer
+    class DecisionMaker
+    class Persister {
+        +write(ctx) one transaction, IP row lock
+    }
+    class Publisher {
+        +publish(decision, command, alert)
     }
 
+    MessageHandler --> PolicyStore
+    MessageHandler --> Normalizer
+    MessageHandler --> Pipeline
+    MessageHandler --> Persister
+    MessageHandler --> Publisher
+    Normalizer ..> PipelineContext : creates
+    Pipeline o-- Filter
+    Filter <|.. Enricher
+    Filter <|.. Scorer
+    Filter <|.. DecisionMaker
+
+    class ThreatIntelAdapter {
+        <<abstract>>
+        +name
+        +cache_ttl_seconds
+        +lookup(ip) ProviderResult
+    }
+    class AdapterFactory {
+        +build_adapters(settings) list
+    }
+    ThreatIntelAdapter <|-- AbuseIPDBAdapter
+    ThreatIntelAdapter <|-- VirusTotalAdapter
+    ThreatIntelAdapter <|-- GeoIPAdapter
+    ThreatIntelAdapter <|-- MockAdapter
+    AdapterFactory ..> ThreatIntelAdapter : creates
+    Enricher o-- ThreatIntelAdapter
+    Enricher --> ReputationCache
+    Enricher --> RateLimiter
+    Enricher --> CircuitBreaker
+
+    class ScoringStrategy {
+        <<protocol>>
+        +name
+        +score(ctx) ScoreBreakdown
+    }
+    Scorer --> ScoringStrategy
+    ScoringStrategy <|.. WeightedScoringStrategy
+```
+
+The normalizer's ports and what stands behind them in the target design (Sections 12.3, 13.1,
+15 and 21). In Redis degraded mode the PostgreSQL side takes over (Section 21).
+
+```mermaid
+classDiagram
+    direction LR
+    class Normalizer
     class SensorRegistry {
         <<protocol>>
-        +lookup(sensor_id) SensorRecord | None
+        +lookup(sensor_id) SensorRecord
     }
     class ProcessedEvents {
         <<protocol>>
@@ -70,167 +123,142 @@ classDiagram
     }
     class IndicatorStore {
         <<protocol>>
-        +snapshot(ip) IndicatorSnapshot | None
+        +snapshot(ip) IndicatorSnapshot
     }
-
-    class PipelineContext {
-        +event: NormalizedEvent
-        +window: WindowSnapshot
-        +policy: PolicyConfig
-        +indicator: IndicatorSnapshot | None
-        +enrichment: EnrichmentResult | None
-        +breakdown: ScoreBreakdown | None
-        +decision: Decision | None
-        +notes: list
-    }
-    class Filter {
-        <<protocol>>
-        +name: str
-        +process(ctx) PipelineContext | None
-    }
-    class Pipeline {
-        +run(ctx) PipelineContext | None
-    }
-
-    class Enricher {
-        <<planned>>
-    }
-    class Scorer
-    class ScoringStrategy {
-        <<protocol>>
-        +name: str
-        +score(ctx) ScoreBreakdown
-    }
-    class WeightedScoringStrategy {
-        +name: weighted_v1
-    }
-    class DecisionMaker {
-        +process(ctx) PipelineContext | None
-    }
-
-    Engine --> PolicyStore
-    PolicyStore --> LoadedPolicy
-    Engine --> Normalizer
-    Engine --> Pipeline
-    Normalizer ..> EventRejected : raises
-    Normalizer ..> PipelineContext : creates
     Normalizer --> SensorRegistry
     Normalizer --> ProcessedEvents
     Normalizer --> DynamicWhitelist
     Normalizer --> WindowStore
     Normalizer --> IndicatorStore
-    Pipeline o-- Filter
-    Filter <|.. Enricher
-    Filter <|.. Scorer
-    Filter <|.. DecisionMaker
-    Scorer --> ScoringStrategy
-    ScoringStrategy <|.. WeightedScoringStrategy
+
+    SensorRegistry <|.. SensorStatusCache : Redis, write-through
+    SensorStatusCache --> SensorsTable : PostgreSQL
+    ProcessedEvents <|.. EventsTable : UNIQUE event_id
+    DynamicWhitelist <|.. WhitelistSet : Redis, from the panel
+    WindowStore <|.. SlidingWindows : Redis sorted sets
+    IndicatorStore <|.. IndicatorsTable : PostgreSQL row
 ```
 
-Port implementations (`state/redis_store.py`; the key patterns are `sensor:{id}`, `processed:{event_id}`, `whitelist:dynamic`, `win:events:{ip}` / `win:sensors:{ip}` and `indicator:{ip}`, Sections 12.3 and 13.1). Two of them are **interim** until the
-PostgreSQL persistence of #87: `RedisProcessedEvents` stands in for the UNIQUE `events.event_id`
-and `RedisIndicatorStore` for the `indicators` row.
+Around the pipeline, the engine also runs the sensor registry and the periodic jobs. Every
+periodic job runs on both instances but works on one per run (`pg_try_advisory_lock`,
+Section 12.3).
 
 ```mermaid
 classDiagram
     direction LR
-    class SensorRegistry {
-        <<protocol>>
+    class HeartbeatHandler {
+        +on_heartbeat(heartbeat)
     }
-    class ProcessedEvents {
-        <<protocol>>
+    class PeriodicJob {
+        <<abstract>>
+        +lock_key
+        +run_once()
     }
-    class DynamicWhitelist {
-        <<protocol>>
-    }
-    class WindowStore {
-        <<protocol>>
-    }
-    class IndicatorStore {
-        <<protocol>>
-    }
-
-    class RedisSensorRegistry {
-        hash sensor:id
-    }
-    class RedisProcessedEvents {
-        key processed:event_id, interim
-        +mark(event_id)
-    }
-    class RedisDynamicWhitelist {
-        set whitelist:dynamic
-    }
-    class RedisWindowStore {
-        sorted sets win:events:ip, win:sensors:ip
-    }
-    class RedisIndicatorStore {
-        hash indicator:ip, interim
-        +record(decision)
-    }
-
-    SensorRegistry <|.. RedisSensorRegistry
-    ProcessedEvents <|.. RedisProcessedEvents
-    DynamicWhitelist <|.. RedisDynamicWhitelist
-    WindowStore <|.. RedisWindowStore
-    IndicatorStore <|.. RedisIndicatorStore
+    PeriodicJob <|-- OfflineCheck : every 30 s
+    PeriodicJob <|-- ApprovalTimeout : 240 min, no escalation
+    PeriodicJob <|-- RetentionCleanup : daily
+    HeartbeatHandler --> SensorsTable
+    HeartbeatHandler --> SensorStatusCache
+    OfflineCheck --> SensorsTable
 ```
 
-Planned plug-in points that follow the same pattern (Section 34, rule 3), drawn in Section 24.1:
-`ThreatIntelAdapter` with the AbuseIPDB, VirusTotal, GeoIP and mock adapters behind the
-`Enricher` (ADR-006, #88), and `FirewallAdapter` with the ipset and dry-run adapters in the
-action agent (ADR-020, #89). Selecting the strategy with `SCORING_STRATEGY` (Section 17.1) is not
-wired yet; `main.py` builds `weighted_v1` directly.
+## Class diagram: action agent
+
+The only component that talks to the gateway (ADR-020). Commands are objects with `execute` and
+`undo` (Command pattern); the firewall is behind an adapter, with a dry-run variant for tests.
+
+```mermaid
+classDiagram
+    direction LR
+    class ActionAgent {
+        +on_command(message)
+    }
+    class Command {
+        <<interface>>
+        +execute()
+        +undo()
+    }
+    Command <|.. BlockCommand
+    Command <|.. UnblockCommand
+    class FirewallAdapter {
+        <<interface>>
+        +block(ip, ttl)
+        +unblock(ip)
+        +health() boot_id, rules_loaded
+    }
+    FirewallAdapter <|.. IpsetFirewallAdapter : HTTP to the gateway receiver
+    FirewallAdapter <|.. DryRunFirewallAdapter
+    ActionAgent ..> Command : builds
+    BlockCommand --> FirewallAdapter
+    UnblockCommand --> FirewallAdapter
+    ActionAgent --> WhitelistCheck : again, defense in depth
+    ActionAgent --> ExpirySweep : BLOCKED to EXPIRED
+    ActionAgent --> GatewayReconciler : new boot_id, re-apply remaining TTL
+```
 
 | Element | Responsibility | Spec |
 |---|---|---|
-| `Engine` | Consumes `raw-events`, runs normalizer and pipeline, records, publishes, acks; policy polling and `config.reload`; graceful shutdown | §13.5, §17.3, §18.4, §21 |
-| `PolicyStore` | Loads and validates `policy.yaml` (`PolicyConfig`), keeps the old policy on an invalid or stale file, atomic swap | §17.3, ADR-011 |
-| `Normalizer` | `user_id` check, canonical IP and `ip_class`, UTC and clock skew, dedupe, whitelist, registry zone and status, `source_confidence`, sliding windows | §13.1, ADR-017 |
-| `PipelineContext` | Everything known about one event; the policy is fixed when the event enters | §13, §17.3 |
+| `MessageHandler` | Consumes `raw-events`; normalizer, pipeline, persist, publish, ack; invalid → DLQ, failure → redelivery | §11, §13.5, §21 |
+| `PolicyStore` | Validated `policy.yaml`, hot reload, old policy kept on error, atomic swap | §17.3, ADR-011 |
+| `Normalizer` | `user_id` check, canonical IP, UTC and clock skew, dedupe, whitelist, registry zone and status, `source_confidence`, sliding windows | §13.1, ADR-017 |
+| `Enricher` | Tier 0 skip, internal and GeoIP, AbuseIPDB, VirusTotal only in the ambiguous band; cache, rate limiter, circuit breaker | §13.2, ADR-006 |
 | `Scorer` / `ScoringStrategy` | Breakdown and total (`weighted_v1`) | §13.3, ADR-018 |
-| `DecisionMaker` | Ordered decision rules, TTL, "no new decision" for an open item | §13.4, ADR-004, ADR-005, ADR-010 |
+| `DecisionMaker` | Ordered rules, TTL, no new decision for an open item | §13.4, ADR-004, ADR-005, ADR-010 |
+| `Persister` | Event, enrichment, decision and audit row in one transaction with the IP's row lock | §13.4, §13.5, ADR-014 |
+| `Publisher` | Decision to `decisions`, `BlockCommand` to `actions`, alert to `alerts`, publisher confirms | §11, §13.5 |
+| `ActionAgent` | Whitelist re-check, commands, retries, `BLOCK_FAILED`, expiry sweep, re-apply after a gateway restart | §14, §21, ADR-020 |
 
-## Activity diagram: one message in the engine
+## Activity diagram: one event through the engine
 
-`Engine.handle` for one message from `raw-events`. Write first, then publish, ack last
-(Section 13.5). A message that can never succeed is rejected without requeue and goes to the
-DLQ at once; any other failure is nacked and redelivered, and the quorum queue moves it to the
-DLQ after three deliveries (Section 11).
+One message from `raw-events`. Write first, then publish, ack last (Section 13.5). A message that
+can never succeed is rejected without requeue and goes to the DLQ at once; any other failure is
+nacked and redelivered, and the quorum queue moves it to the DLQ after three deliveries
+(Section 11).
 
 ```mermaid
 flowchart TD
     start([message from raw-events]) --> val{valid RawEvent?}
     val -- no --> dlq1[reject, no requeue<br/>→ raw-events.dlq]
     val -- yes --> uid{user_id = sensor_id?}
-    uid -- no --> alert1[security alert<br/>event_rejected / user_id_mismatch] --> dlq2[reject, no requeue]
+    uid -- no --> alert1[security alert<br/>user_id_mismatch] --> dlq2[reject, no requeue]
     uid -- yes --> chk{valid IP and<br/>timestamp within clock skew?}
     chk -- no --> alert2[alert event_rejected] --> dlq2
     chk -- yes --> dup{event_id already<br/>processed?}
     dup -- yes --> ack0[ack, nothing else]
-    dup -- no --> norm[whitelist · registry zone and status ·<br/>source_confidence · sliding windows ·<br/>indicator snapshot]
-    norm --> enr[Enricher<br/><i>planned #88</i>]
-    enr --> score[Scorer: breakdown and total]
-    score --> dec{DecisionMaker:<br/>new decision?}
-    dec -- "no (open alert, active block,<br/>pending below 80)" --> mark
-    dec -- yes --> rec[record decision<br/>indicator state, block expiry]
-    rec --> pub[publish Decision to decisions]
-    pub --> out{outcome}
+    dup -- no --> norm[whitelist · registry zone and status ·<br/>source_confidence · sliding windows]
+    norm --> tier{only connection /<br/>http_probe in the window?}
+    tier -- yes --> internal[internal sources and GeoIP only]
+    tier -- no --> ext[cache → rate limiter → AbuseIPDB<br/>VirusTotal only if 20 ≤ AbuseIPDB ≤ 79<br/>circuit breaker, 3 s timeout]
+    internal --> score
+    ext --> score[Scorer: breakdown and total]
+    score --> tx[begin transaction<br/>lock the IP's indicator row]
+    tx --> dec{DecisionMaker:<br/>new decision?}
+    dec -- "no: open alert, active block,<br/>pending below 80" --> upd[update score]
+    dec -- yes --> write[write event, enrichment,<br/>decision, audit row]
+    upd --> commit[commit]
+    write --> commit
+    commit --> pub{new decision?}
+    pub -- no --> ack
+    pub -- yes --> d[publish Decision to decisions]
+    d --> out{outcome}
     out -- AUTO_BLOCK --> cmd[BlockCommand to actions]
     out -- ALERT --> al[Alert to alerts]
-    out -- other --> mark
-    cmd --> mark
-    al --> mark
-    mark[mark event_id processed] --> ack([ack])
+    out -- other --> ack
+    cmd --> ack
+    al --> ack
+    ack([ack])
 
-    norm -. any unexpected error .-> nack[nack, requeue<br/>DLQ after 3 deliveries]
-    score -. any unexpected error .-> nack
-    rec -. any unexpected error .-> nack
-    pub -. any unexpected error .-> nack
+    norm -. unexpected error .-> nack[nack, requeue<br/>DLQ after 3 deliveries]
+    ext -. "provider fails: no error,<br/>completeness = partial" .-> score
+    tx -. database unreachable .-> nack
+    d -. no publisher confirm .-> nack
 ```
 
-Two engine instances run this at the same time (ADR-012). Once persistence moves to PostgreSQL
-(#87), the decision and the record run in one transaction holding the IP's row lock (Section
-13.4), so two events of one IP on different instances cannot both produce a decision.
+A provider failure is not an error for the pipeline: the provider reports `rate_limited`,
+`circuit_open` or `error` and the score is computed from the rest (NFR-07). A database outage
+means no ack: the message waits in the queue (Section 21, backpressure). After a nack the
+redelivered event finds its `event_id` already written only if the commit happened; otherwise it
+is processed again from the start, and the idempotent windows count it once (Section 13.1).
 
 ## State diagram: threat indicator
 
@@ -282,5 +310,21 @@ decision, only a new score. Who makes each transition:
 |---|---|---|
 | Processing → outcome, self-transitions, PENDING_APPROVAL → BLOCKED (score) | engine, `DecisionMaker` | §13.4 |
 | PENDING_APPROVAL → BLOCKED / MONITORING (analyst), ALERTED → MONITORING, BLOCKED → MONITORING | panel | §16, UC-03, UC-04, UC-11 |
-| PENDING_APPROVAL → MONITORING (timeout) | engine periodic job, one instance | §12.3, §13.4 |
+| PENDING_APPROVAL → MONITORING (timeout) | engine, `ApprovalTimeout` job | §12.3, §13.4 |
 | BLOCKED → BLOCK_FAILED, BLOCK_FAILED → BLOCKED, BLOCKED → EXPIRED | action agent | §14, §21 |
+
+## Implementation status
+
+The only part of this file that follows the code. Updated when a part is built.
+
+| Part | Status (2026-10-27) |
+|---|---|
+| `MessageHandler`, `PolicyStore`, `Normalizer`, `Pipeline`, `Scorer` + `weighted_v1`, `DecisionMaker` | Built (#108, #109) |
+| Ports | Built as protocols; Redis implementations for registry, whitelist and windows. Two interim Redis stand-ins until #87: processed events (instead of the `events` table) and the indicator (instead of the `indicators` row, without the row lock) |
+| `Persister` | Interim: the indicator state is written to Redis, no transaction (#87) |
+| `Publisher` | Built in the message handler (decision, `BlockCommand`, alert, publisher confirms) |
+| `Enricher`, adapters, cache, rate limiter, circuit breaker | Draft #88 |
+| `HeartbeatHandler`, `OfflineCheck` | #46 (Role 2) |
+| `ApprovalTimeout`, `RetentionCleanup` | `ApprovalTimeout` not started; `RetentionCleanup` draft #90 |
+| Action agent | Draft #89 |
+| `SCORING_STRATEGY` selection (Section 17.1) | Not wired; `weighted_v1` is built directly |
