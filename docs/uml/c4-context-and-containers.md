@@ -55,8 +55,9 @@ flowchart TB
 
 The containers inside the system boundary, grouped by the Docker network they live on
 (Section 9). Labels are kept short so the diagram stays readable; technology, responsibility and
-state of every container are in the table below. Sensor agents and the gateway sit on two
-networks; they are drawn in the zone they serve.
+state of every container are in the table below. The gateway sits on several networks and is
+drawn in the zone it serves. Sensor agents are attached only to `mgmt_net` and read their
+honeypot's log from a volume, so no agent bridges a sensor zone and the management plane (#110).
 
 ```mermaid
 flowchart TB
@@ -70,9 +71,9 @@ flowchart TB
             gw["<b>Gateway</b><br/>[iptables + ipset]<br/>route, drop, TTL"]
             hp["<b>SSH / HTTP honeypots</b><br/>[Cowrie, FastAPI]<br/>decoy services"]
             ihp["<b>Internal honeypot</b><br/>[Cowrie]<br/>zone internal"]
-            sa["<b>Sensor agents</b><br/>[Python]<br/>normalize, mask, buffer"]
         end
         subgraph MGMT["mgmt_net — unreachable from attackers"]
+            sa["<b>Sensor agents</b><br/>[Python]<br/>normalize, mask, buffer"]
             mq["<b>Broker</b><br/>[RabbitMQ]<br/>durable queues"]
             en["<b>Engine ×2</b><br/>[Python]<br/>enrich, score, decide"]
             aa["<b>Action agent</b><br/>[Python]<br/>execute blocks"]
@@ -85,8 +86,8 @@ flowchart TB
     att -- "probes, logins" --> gw
     gw -- "allowed traffic" --> hp
     att -. "insider contact" .-> ihp
-    hp -- "logs" --> sa
-    ihp -- "logs" --> sa
+    hp -- "log volume" --> sa
+    ihp -- "log volume" --> sa
     sa -- "RawEvent, heartbeat · AMQPS" --> mq
     mq -- "raw-events · AMQPS" --> en
     en -- "cache, windows" --> rd
@@ -128,8 +129,7 @@ flowchart TB
 | Action agent | Python | Command execution, whitelist re-check, retries, expiry sweep, reconciliation after a gateway restart | None | ADR-005, ADR-020 |
 | Gateway | Linux, iptables + ipset | Routing `attacker_net` → `dmz_net`, enforcement with kernel-side TTL | ipset (lost on restart) | ADR-019, ADR-005 |
 | Panel | FastAPI + React/HTMX | REST API, WebSocket live feed, analyst/admin UI | None | ADR-015 |
-| Metrics collector (optional) | Prometheus | Scrapes `/metrics` of engine, action agent and panel | Yes | Section 22 |
+| Metrics collector | Prometheus + Grafana | Scrapes `/metrics` of engine, action agent and panel; quality-scenario dashboard (mandatory, #12) | Yes | Section 22 |
 
-Not drawn, to keep the diagram readable: the optional Prometheus container (Section 22), the
-`*.dlq` dead-letter queues (Section 11), and the second network interface of each sensor agent and
-of the gateway on `mgmt_net`.
+Not drawn, to keep the diagram readable: the Prometheus and Grafana containers (Section 22), the
+`*.dlq` dead-letter queues (Section 11), and the gateway's network interface on `mgmt_net`.
