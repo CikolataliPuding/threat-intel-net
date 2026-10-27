@@ -1,7 +1,7 @@
 # ADR-007: STIX 2.1-compatible indicator export, custom internal event schema
 
-- **Status:** Proposed
-- **Date:** 2026-10-05
+- **Status:** Accepted (2026-10-26, team lead)
+- **Date:** 2026-10-05 (proposed), 2026-10-26 (accepted)
 - **Decision owner:** Enrichment, data and security (Role 3)
 - **Related requirements:** FR-14, NFR-08, NFR-11; Section 3 (MSSP stakeholder, future work),
   Section 20.4 (transfer)

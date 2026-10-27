@@ -21,6 +21,7 @@
 | 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
 | 2.11 | 2026-10-24 | First end-to-end run: Section 11 work queues are quorum queues (`x-delivery-limit`); Section 13.1 window member format; Section 17.1 broker admin, lab sensor password, `RAW_EVENTS_MAX_LENGTH`, `ENGINE_DEDUP_TTL_S`; Sections 8 and 30.3 lab scripts and targets |
 | 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
+| 2.13 | 2026-10-26 | M3 decisions: approval timeout kept (#10, Section 13.4); retention periods kept, audit archive manual (#11, Section 20.3); Prometheus and Grafana mandatory (#12, Sections 6, 7.2, 22.4); replay IP source (#13, Sections 13.2, 31); ADR-007 and ADR-020 accepted: Section 14 gateway channel and retry rule, Section 17.1 `GATEWAY_*` variables |
 | 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
 
 ### How to read this document
@@ -271,7 +272,7 @@ U9 --> FW
 | Orchestration | Docker Compose | Whole system on one machine |
 | Testing | pytest, pytest-asyncio, testcontainers (optional) | |
 | Attack simulation | Nmap, Hydra, curl scripts | Only inside the lab network |
-| Observability | Prometheus client library (+ optional Prometheus/Grafana) | Section 22 |
+| Observability | Prometheus client library, Prometheus server and Grafana (mandatory, #12) | Section 22 |
 | HTTP client / mock | httpx, respx | External API mocks in tests |
 | Code quality | ruff, black, mypy, gitleaks | Mandatory in CI |
 | UML | PlantUML, Mermaid | `docs/uml/` |
@@ -317,7 +318,7 @@ flowchart TB
 | Action Agent | Python | Executing `BlockCommand`s, TTL tracking | No |
 | Gateway | Linux + iptables/ipset | Perimeter firewall simulation | Yes (ipset) |
 | Panel | FastAPI + React/HTMX | REST API, WebSocket, UI | No |
-| Metrics collector (optional) | Prometheus | Collecting metrics | Yes |
+| Metrics collector | Prometheus + Grafana | Collecting metrics, dashboards | Yes |
 
 ### 7.3 4+1 View Mapping
 
@@ -397,7 +398,8 @@ threat-intel-net/
 │   └── wait_healthy.sh        # Wait for health check during rolling updates (Section 18.3)
 ├── attack-sim/                # Scenario scripts (demo_bruteforce.py), load generator, latency test
 ├── ops/
-│   └── prometheus.yml
+│   ├── prometheus.yml
+│   └── grafana/               # Provisioned datasource and quality-scenario dashboard (#12)
 ├── docs/
 │   ├── adr/
 │   ├── uml/
@@ -714,7 +716,7 @@ Adding a new source = a new `ThreatIntelAdapter` subclass + registration in the 
 
 > **Lab reality (very important):** Attacker containers use private IPs (`172.x`); external APIs return no meaningful data for these IPs and private IPs must not be sent to external services. Therefore:
 > - If `ip_class == "private"`, external adapters return `not_applicable` and the **MockThreatIntelAdapter** takes over (lab IP → reputation mapping in `policy/mock_reputation.json`, mounted at `/etc/threatnet/mock_reputation.json`, see `MOCK_REPUTATION_FILE` in Section 17.1).
-> - To show that the real APIs work there is a separate **"replay" demo mode**: synthetic events are produced from a small list of known malicious public IPs; these IPs really are looked up in AbuseIPDB, but no real traffic is sent anywhere.
+> - To show that the real APIs work there is a separate **"replay" demo mode**: synthetic events are produced from a small list of known malicious public IPs; these IPs really are looked up in AbuseIPDB, but no real traffic is sent anywhere. **Source (#13):** about 10 IPv4 addresses from the public blocklist.de SSH list, refreshed shortly before the demo and **not committed** (third-party addresses stay out of the repository), plus three well-known benign resolvers as controls that must end in `MONITOR`.
 
 #### Tiered enrichment policy (quota saving)
 
@@ -814,7 +816,7 @@ Order matters:
 
 Rules 3–5 keep **one open item per IP**: an insider who runs fifty commands raises one alert, and an IP that keeps probing stays one entry in the approval queue, with its score kept up to date.
 6. Score ≥ `auto_block_threshold` (80) → `AUTO_BLOCK`
-7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`)
+7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`, marked "timed out"; a timeout never escalates to a block, #10: an attack that continues pushes the score to ≥ 80 and rule 5 blocks it anyway)
 8. Score < 50 → `MONITOR`
 
 **TTL (increasing penalty):** first block 1 hour; each subsequent block of the same IP doubles it; upper bound 24 hours.
@@ -837,7 +839,9 @@ The decision (with `policy_version` and `triggering_event_id`) + breakdown + enr
 - Commands are idempotent (`ipset add ... -exist`). `indicators.block_count` is incremented only by a conditional update that succeeds when the indicator was not already `BLOCKED` with an unexpired block, so a duplicate or concurrent `BLOCK` for the same IP does not escalate the next TTL early (ADR-005).
 - Writes the result (`executed`, `failed`, `skipped_whitelisted`) to the `actions` table and the audit log.
 - The TTL is handled by the `ipset` timeout; the agent also periodically moves expired blocks to `EXPIRED` (for panel consistency).
-- If the `ipset` command fails: 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED` and an alert (Section 21).
+- Commands reach the gateway over a minimal HTTP receiver on `mgmt_net` (`POST /block`, `POST /unblock` with a bearer token, unauthenticated `GET /health` with `boot_id` and `rules_loaded`; ADR-020). The agent needs no capabilities and no host access.
+- If the `ipset` command fails (`5xx`, `503` or a transport error): 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED` and an alert (Section 21). `4xx` answers (invalid input, wrong token) are deterministic and are not retried: `failed` at once (ADR-020).
+- The agent polls `/health` every `GATEWAY_CHECK_INTERVAL_S`; when `boot_id` changes it re-applies every unexpired block with its remaining TTL (Section 21, gateway restart).
 
 ---
 
@@ -942,6 +946,10 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `HTTP_HONEYPOT_PUBLIC_PORT` | http-honeypot | `80` | Port reported as `dst_port`; the container itself listens on 8080 and Compose maps the public port. The honeypot also reads `SENSOR_ID` |
 | `FIREWALL_ADAPTER` | action-agent | `ipset` | `ipset` \| `dryrun` |
 | `IPSET_NAME` | action-agent | `threatnet_block` | |
+| `GATEWAY_URL` | action-agent | `http://gateway:9099` | Gateway command receiver on `mgmt_net` (ADR-020) |
+| `GATEWAY_TOKEN` | action-agent, gateway | — | Bearer token for `/block` and `/unblock`; never committed or logged |
+| `GATEWAY_CHECK_INTERVAL_S` | action-agent | `10` | `/health` polling; a new `boot_id` triggers re-applying active blocks |
+| `EXPIRY_SWEEP_INTERVAL_S` | action-agent | `30` | Moves expired blocks to `EXPIRED` (Section 14) |
 | `PANEL_SECRET_KEY` | panel | — | Session signing |
 | `LOG_LEVEL` | all | `INFO` | |
 | `METRICS_PORT` | engine, action-agent, panel | `9100` | |
@@ -1135,6 +1143,8 @@ Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this pas
 
 The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock; see "Periodic jobs" in Section 12.3).
 
+**Decided (#11):** every deletion and the indicator masking are implemented, with the periods configurable in `policy.yaml` (shortened for the demo, not in code). Indicators in an active state (`BLOCKED`, `BLOCK_FAILED`, `PENDING_APPROVAL`, `ALERTED`) are never masked. The 1-year audit archive is a **manual** admin step: automating it would need an application role that can delete audit rows, which ADR-014 forbids, and the project never reaches one year.
+
 ### 20.4 Access and Transfer
 
 - Private IPs are never sent to any external service (FR-06).
@@ -1215,7 +1225,7 @@ Detection→block time = `executed_at − timestamp` (first triggering event). P
 | `threatnet_agent_buffer_bytes` | gauge | `sensor_id` |
 | `threatnet_policy_version` | gauge | — |
 
-The panel's "System health" screen shows a summary of these metrics. Grafana is optional.
+The panel's "System health" screen shows a summary of these metrics. **Prometheus and Grafana are mandatory (#12):** Prometheus scrapes every `/metrics` endpoint (`ops/prometheus.yml`), and Grafana has a provisioned dashboard for the quality scenarios (detection→block latency for QS-01, the pipeline time series without gaps for QS-06, queue depth for QS-12). The panel stays the analysts' tool; Grafana is the measurement and demo view.
 
 ### 22.5 Alerts
 
@@ -1618,7 +1628,7 @@ Every PR: lint → type check → unit → contract → gitleaks. On merge to `m
 | 11:00 | TTL | A short-TTL block is lifted automatically | FR-11 |
 | 11:30 | Closing | Three main trade-offs and known limits | Section 27 |
 
-**Preparation:** A clean environment with `make demo`; a policy version with TTL set to 60 s for the TTL demo; the replay IP list must not be cached beforehand.
+**Preparation:** A clean environment with `make demo`; a policy version with TTL set to 60 s for the TTL demo; the replay IP list is refreshed the day before (#13) and must not be cached beforehand.
 **Plan B:** The whole demo is recorded on screen in advance; if the live environment causes trouble, switch to the recording.
 
 ---
@@ -1742,11 +1752,11 @@ What was chosen and a one-sentence rationale.
 - [ ] Frontend: React or HTMX? (ADR-015)
 - [x] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week) **Decided (#6):** gateway container, ADR-019 (Proposed until re-run on Linux/macOS).
 - [x] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated. **Decided (ADR-004, accepted):** keep 80/50, derived from what the score can reach; re-evaluate once after QS-01/QS-03 (week 11).
-- [ ] Source of the public malicious IP list for replay demo mode.
-- [ ] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout.
+- [x] Source of the public malicious IP list for replay demo mode. **Decided (#13):** blocklist.de SSH list, refreshed before the demo, not committed; benign resolvers as controls (Section 13.2).
+- [x] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout. **Decided (#10):** keep 240 minutes → `MONITORING`, no escalation; escalating would turn the approval tier into a delayed automatic block and undo ADR-004. The value stays in `policy.yaml` (shortened for the demo).
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
-- [ ] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified?
-- [ ] Is Prometheus mandatory, or is the panel's health screen enough?
+- [x] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified? **Decided (#11):** keep the periods, configurable; the audit archive is manual (Section 20.3).
+- [x] Is Prometheus mandatory, or is the panel's health screen enough? **Decided (#12):** Prometheus and Grafana are mandatory (Section 22.4).
 - [x] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Decided (team lead, 2026-10-27, #9):** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`) with its **own persona**, different from the DMZ honeypots (Section 9.2: an attractive internal name such as `db-backup-02`). Fake SMB is future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2).
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
