@@ -21,6 +21,7 @@
 | 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
 | 2.11 | 2026-10-24 | First end-to-end run: Section 11 work queues are quorum queues (`x-delivery-limit`); Section 13.1 window member format; Section 17.1 broker admin, lab sensor password, `RAW_EVENTS_MAX_LENGTH`, `ENGINE_DEDUP_TTL_S`; Sections 8 and 30.3 lab scripts and targets |
 | 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
+| 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram follows the code (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP |
 
 ### How to read this document
 
@@ -323,7 +324,7 @@ flowchart TB
 | View | Question | Where in this document |
 |---|---|---|
 | Scenario (+1) | What is the system used for? | Section 5 use cases |
-| Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams |
+| Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams; detailed [class, activity and indicator state diagrams](/docs/uml/logical-view.md) (`docs/uml/`) |
 | Process | Who talks to whom at runtime? | Section 24.2 sequence diagram, Section 11 messaging, Section 13 pipeline |
 | Development | How is the code organized? | Section 8 repository structure, component diagram (`docs/uml/`) |
 | Physical | Where does it run? | Section 9 topology, deployment diagram (`docs/uml/`) |
@@ -1245,11 +1246,23 @@ Queue depth > 5000, action delay > 30 s, circuit breaker open > 5 min, sensor `O
 
 ```mermaid
 classDiagram
+    class Normalizer {
+        +normalize(raw, amqp_user_id) PipelineContext
+    }
     class Filter {
-        <<interface>>
+        <<protocol>>
         +process(ctx) PipelineContext
     }
-    Filter <|.. Normalizer
+    class Pipeline {
+        +run(ctx) PipelineContext
+    }
+    Normalizer ..> PipelineContext : creates
+    Normalizer --> SensorRegistry
+    Normalizer --> ProcessedEvents
+    Normalizer --> DynamicWhitelist
+    Normalizer --> WindowStore
+    Normalizer --> IndicatorStore
+    Pipeline o-- Filter
     Filter <|.. Enricher
     Filter <|.. Scorer
     Filter <|.. DecisionMaker
@@ -1270,13 +1283,12 @@ classDiagram
     Enricher --> CircuitBreaker
 
     class ScoringStrategy {
-        <<abstract>>
+        <<protocol>>
+        +name
         +score(ctx) ScoreBreakdown
     }
-    ScoringStrategy <|-- WeightedScoringStrategy
+    ScoringStrategy <|.. WeightedScoringStrategy
     Scorer --> ScoringStrategy
-
-    DecisionMaker --> Policy
 
     class Command {
         <<interface>>
@@ -1293,6 +1305,8 @@ classDiagram
     FirewallAdapter <|.. IpsetFirewallAdapter
     FirewallAdapter <|.. DryRunFirewallAdapter
 ```
+
+The `Normalizer` is the entry stage: it turns a `RawEvent` into the `PipelineContext`, and its I/O goes through the five ports shown (Redis implementations today, fakes in tests). Every later stage is a `Filter`. Persisting and publishing are done by the engine's message handler after the pipeline (ADR-008). Detailed diagrams, with what is built and what is planned: [`docs/uml/logical-view.md`](/docs/uml/logical-view.md).
 
 ### 24.2 Sequence diagram — from brute-force to automatic block
 
@@ -1337,23 +1351,30 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DETECTED
-    DETECTED --> ENRICHED
-    ENRICHED --> SCORED
-    SCORED --> BLOCKED: dmz and score ≥ 80
-    SCORED --> PENDING_APPROVAL: dmz and 50 ≤ score < 80
-    SCORED --> MONITORING: score < 50 / whitelisted / quarantined sensor
-    SCORED --> ALERTED: internal zone
-    PENDING_APPROVAL --> BLOCKED: analyst approval / score rose to ≥ 80
-    PENDING_APPROVAL --> MONITORING: analyst rejection / timeout
-    BLOCKED --> BLOCK_FAILED: ipset error (3 retries)
+    [*] --> Processing: first event of the IP
+    state Processing {
+        DETECTED --> ENRICHED
+        ENRICHED --> SCORED
+    }
+    Processing --> MONITORING: score < 50, whitelisted or sensor not active
+    Processing --> PENDING_APPROVAL: dmz, 50 ≤ score < 80
+    Processing --> BLOCKED: dmz, score ≥ 80
+    Processing --> ALERTED: internal zone
+    PENDING_APPROVAL --> PENDING_APPROVAL: new event, score < 80 (score updated only)
+    PENDING_APPROVAL --> BLOCKED: analyst approval or score ≥ 80
+    PENDING_APPROVAL --> MONITORING: analyst rejection or timeout (no escalation)
+    ALERTED --> ALERTED: new event (score updated only)
+    ALERTED --> MONITORING: analyst closed
+    BLOCKED --> BLOCKED: new event (score updated only)
+    BLOCKED --> BLOCK_FAILED: gateway error (3 retries)
     BLOCK_FAILED --> BLOCKED: manual retry
     BLOCKED --> EXPIRED: TTL ended
     BLOCKED --> MONITORING: manual removal
-    ALERTED --> MONITORING: analyst closed
-    EXPIRED --> SCORED: new event
-    MONITORING --> SCORED: new event
+    EXPIRED --> Processing: new event
+    MONITORING --> Processing: new event
 ```
+
+DETECTED, ENRICHED and SCORED are **transient**: one event is normalized, enriched, scored and decided in one pass, and the indicator is written only with the outcome; no committed row holds them (they stay in the enum, Section 18.2). The self-transitions are the "one open item per IP" rule of Section 13.4.
 
 ### 24.4 State diagram — sensor
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from typing import Protocol
 
 from threatnet_shared.enums import Completeness, ProviderStatus
 from threatnet_shared.schemas import (
@@ -119,12 +120,21 @@ class WeightedScoringStrategy:
         )
 
 
+class ScoringStrategy(Protocol):
+    """A scoring model (Strategy pattern, Section 13.3). A new model is a new class with a new
+    `name`; the Scorer, the pipeline and the decision step do not change (Section 34, rule 3)."""
+
+    name: str
+
+    def score(self, ctx: PipelineContext) -> ScoreBreakdown: ...
+
+
 class Scorer:
     """Pipeline filter around the active strategy (Strategy pattern, Section 13.3)."""
 
     name = "scorer"
 
-    def __init__(self, strategy: WeightedScoringStrategy) -> None:
+    def __init__(self, strategy: ScoringStrategy) -> None:
         self._strategy = strategy
 
     async def process(self, ctx: PipelineContext) -> PipelineContext | None:
