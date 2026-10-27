@@ -22,6 +22,7 @@
 | 2.11 | 2026-10-24 | First end-to-end run: Section 11 work queues are quorum queues (`x-delivery-limit`); Section 13.1 window member format; Section 17.1 broker admin, lab sensor password, `RAW_EVENTS_MAX_LENGTH`, `ENGINE_DEDUP_TTL_S`; Sections 8 and 30.3 lab scripts and targets |
 | 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
 | 2.13 | 2026-10-26 | M3 decisions: approval timeout kept (#10, Section 13.4); retention periods kept, audit archive manual (#11, Section 20.3); Prometheus and Grafana mandatory (#12, Sections 6, 7.2, 22.4); replay IP source (#13, Sections 13.2, 31); ADR-007 and ADR-020 accepted: Section 14 gateway channel and retry rule, Section 17.1 `GATEWAY_*` variables |
+| 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
 
 ### How to read this document
 
@@ -324,7 +325,7 @@ flowchart TB
 | View | Question | Where in this document |
 |---|---|---|
 | Scenario (+1) | What is the system used for? | Section 5 use cases |
-| Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams |
+| Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams; detailed [class, activity and indicator state diagrams](/docs/uml/logical-view.md) (`docs/uml/`) |
 | Process | Who talks to whom at runtime? | Section 24.2 sequence diagram, Section 11 messaging, Section 13 pipeline |
 | Development | How is the code organized? | Section 8 repository structure, component diagram (`docs/uml/`) |
 | Physical | Where does it run? | Section 9 topology, deployment diagram (`docs/uml/`) |
@@ -1255,11 +1256,23 @@ Queue depth > 5000, action delay > 30 s, circuit breaker open > 5 min, sensor `O
 
 ```mermaid
 classDiagram
+    class Normalizer {
+        +normalize(raw, amqp_user_id) PipelineContext
+    }
     class Filter {
-        <<interface>>
+        <<protocol>>
         +process(ctx) PipelineContext
     }
-    Filter <|.. Normalizer
+    class Pipeline {
+        +run(ctx) PipelineContext
+    }
+    Normalizer ..> PipelineContext : creates
+    Normalizer --> SensorRegistry
+    Normalizer --> ProcessedEvents
+    Normalizer --> DynamicWhitelist
+    Normalizer --> WindowStore
+    Normalizer --> IndicatorStore
+    Pipeline o-- Filter
     Filter <|.. Enricher
     Filter <|.. Scorer
     Filter <|.. DecisionMaker
@@ -1280,13 +1293,12 @@ classDiagram
     Enricher --> CircuitBreaker
 
     class ScoringStrategy {
-        <<abstract>>
+        <<protocol>>
+        +name
         +score(ctx) ScoreBreakdown
     }
-    ScoringStrategy <|-- WeightedScoringStrategy
+    ScoringStrategy <|.. WeightedScoringStrategy
     Scorer --> ScoringStrategy
-
-    DecisionMaker --> Policy
 
     class Command {
         <<interface>>
@@ -1303,6 +1315,8 @@ classDiagram
     FirewallAdapter <|.. IpsetFirewallAdapter
     FirewallAdapter <|.. DryRunFirewallAdapter
 ```
+
+The `Normalizer` is the entry stage: it turns a `RawEvent` into the `PipelineContext`, and its I/O goes through the five ports shown (Redis and PostgreSQL behind them, fakes in tests). Every later stage is a `Filter`. Persisting and publishing are done by the engine's message handler after the pipeline (ADR-008). Detailed target-design diagrams (engine, action agent, activity, indicator states) and the implementation status: [`docs/uml/logical-view.md`](/docs/uml/logical-view.md).
 
 ### 24.2 Sequence diagram — from brute-force to automatic block
 
@@ -1347,23 +1361,30 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DETECTED
-    DETECTED --> ENRICHED
-    ENRICHED --> SCORED
-    SCORED --> BLOCKED: dmz and score ≥ 80
-    SCORED --> PENDING_APPROVAL: dmz and 50 ≤ score < 80
-    SCORED --> MONITORING: score < 50 / whitelisted / quarantined sensor
-    SCORED --> ALERTED: internal zone
-    PENDING_APPROVAL --> BLOCKED: analyst approval / score rose to ≥ 80
-    PENDING_APPROVAL --> MONITORING: analyst rejection / timeout
-    BLOCKED --> BLOCK_FAILED: ipset error (3 retries)
+    [*] --> Processing: first event of the IP
+    state Processing {
+        DETECTED --> ENRICHED
+        ENRICHED --> SCORED
+    }
+    Processing --> MONITORING: score < 50, whitelisted or sensor not active
+    Processing --> PENDING_APPROVAL: dmz, 50 ≤ score < 80
+    Processing --> BLOCKED: dmz, score ≥ 80
+    Processing --> ALERTED: internal zone
+    PENDING_APPROVAL --> PENDING_APPROVAL: new event, score < 80 (score updated only)
+    PENDING_APPROVAL --> BLOCKED: analyst approval or score ≥ 80
+    PENDING_APPROVAL --> MONITORING: analyst rejection or timeout (no escalation)
+    ALERTED --> ALERTED: new event (score updated only)
+    ALERTED --> MONITORING: analyst closed
+    BLOCKED --> BLOCKED: new event (score updated only)
+    BLOCKED --> BLOCK_FAILED: gateway error (3 retries)
     BLOCK_FAILED --> BLOCKED: manual retry
     BLOCKED --> EXPIRED: TTL ended
     BLOCKED --> MONITORING: manual removal
-    ALERTED --> MONITORING: analyst closed
-    EXPIRED --> SCORED: new event
-    MONITORING --> SCORED: new event
+    EXPIRED --> Processing: new event
+    MONITORING --> Processing: new event
 ```
+
+DETECTED, ENRICHED and SCORED are **transient**: one event is normalized, enriched, scored and decided in one pass, and the indicator is written only with the outcome; no committed row holds them (they stay in the enum, Section 18.2). The self-transitions are the "one open item per IP" rule of Section 13.4.
 
 ### 24.4 State diagram — sensor
 
@@ -1736,7 +1757,7 @@ What was chosen and a one-sentence rationale.
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
 - [x] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified? **Decided (#11):** keep the periods, configurable; the audit archive is manual (Section 20.3).
 - [x] Is Prometheus mandatory, or is the panel's health screen enough? **Decided (#12):** Prometheus and Grafana are mandatory (Section 22.4).
-- [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Recommendation (#9), awaiting the team decision:** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`, a different persona from the DMZ honeypots). Fake SMB is deferred as future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2). Tick this box once the team has decided.
+- [x] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Decided (team lead, 2026-10-27, #9):** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`) with its **own persona**, different from the DMZ honeypots (Section 9.2: an attractive internal name such as `db-backup-02`). Fake SMB is future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2).
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
 - [x] Will ADR-018 (`ScoreBreakdown` fields) be accepted? **Decided:** accepted 2026-10-22; `total == score` enforced in the schema.
