@@ -249,13 +249,13 @@ flowchart TD
     ack([ack])
 
     norm -. unexpected error .-> nack[nack, requeue<br/>DLQ after 3 deliveries]
-    ext -. "provider fails: no error,<br/>completeness = partial" .-> score
+    ext -. "provider fails: no error,<br/>completeness partial, or none if<br/>no reputation provider answered" .-> score
     tx -. database unreachable .-> nack
     d -. no publisher confirm .-> nack
 ```
 
 A provider failure is not an error for the pipeline: the provider reports `rate_limited`,
-`circuit_open` or `error` and the score is computed from the rest (NFR-07). A database outage
+`circuit_open` or `error` and the score is computed from the rest (NFR-07): `completeness` is `partial`, or `none` if no reputation provider answered, and then reputation is left out of the score and the remaining weights are renormalized (Section 13.3). A database outage
 means no ack: the message waits in the queue (Section 21, backpressure). After a nack the
 redelivered event finds its `event_id` already written only if the commit happened; otherwise it
 is processed again from the start, and the idempotent windows count it once (Section 13.1).
@@ -293,7 +293,7 @@ stateDiagram-v2
     ALERTED --> MONITORING: analyst closed the alert
 
     BLOCKED --> BLOCKED: new event (score updated only)
-    BLOCKED --> BLOCK_FAILED: gateway error after 3 retries
+    BLOCKED --> BLOCK_FAILED: gateway error, after 3 retries (5xx, 503, transport) or at once (4xx)
     BLOCK_FAILED --> BLOCKED: manual retry
     BLOCKED --> EXPIRED: TTL ended
     BLOCKED --> MONITORING: manual unblock

@@ -23,6 +23,7 @@
 | 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
 | 2.13 | 2026-10-26 | M3 decisions: approval timeout kept (#10, Section 13.4); retention periods kept, audit archive manual (#11, Section 20.3); Prometheus and Grafana mandatory (#12, Sections 6, 7.2, 22.4); replay IP source (#13, Sections 13.2, 31); ADR-007 and ADR-020 accepted: Section 14 gateway channel and retry rule, Section 17.1 `GATEWAY_*` variables |
 | 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
+| 2.16 | 2026-10-28 | Section 24.3: `BLOCK_FAILED` after 3 retries or at once on `4xx` (ADR-020); logical view: `completeness` is `none` when no reputation provider answered (review of #113) |
 
 ### How to read this document
 
@@ -1376,7 +1377,7 @@ stateDiagram-v2
     ALERTED --> ALERTED: new event (score updated only)
     ALERTED --> MONITORING: analyst closed
     BLOCKED --> BLOCKED: new event (score updated only)
-    BLOCKED --> BLOCK_FAILED: gateway error (3 retries)
+    BLOCKED --> BLOCK_FAILED: gateway error, after 3 retries (5xx, 503, transport) or at once (4xx)
     BLOCK_FAILED --> BLOCKED: manual retry
     BLOCKED --> EXPIRED: TTL ended
     BLOCKED --> MONITORING: manual removal
