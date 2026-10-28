@@ -197,7 +197,8 @@ class Engine:
             if result.outcome in {ReloadOutcome.INVALID, ReloadOutcome.VERSION_NOT_INCREASED}:
                 await self._alert("invalid_policy", "policy.yaml", result.error or "", True)
 
-    async def run(self) -> None:
+    async def run(self, stop: asyncio.Event | None = None) -> None:
+        """Consume until SIGTERM/SIGINT, or until `stop` is set (tests)."""
         connection = await mq.connect(self.settings.rabbitmq_url)
         async with connection:
             channel = await connection.channel(publisher_confirms=True)
@@ -211,11 +212,12 @@ class Engine:
             tag = await self.topology.raw_events.consume(self.handle)
             log.info("engine consuming", extra={"extra_fields": {"queue": mq.RAW_EVENTS_QUEUE}})
 
-            stop = asyncio.Event()
-            loop = asyncio.get_running_loop()
-            for sig in (signal.SIGTERM, signal.SIGINT):
-                with contextlib.suppress(NotImplementedError):  # not available on Windows
-                    loop.add_signal_handler(sig, stop.set)
+            if stop is None:
+                stop = asyncio.Event()
+                loop = asyncio.get_running_loop()
+                for sig in (signal.SIGTERM, signal.SIGINT):
+                    with contextlib.suppress(NotImplementedError):  # not available on Windows
+                        loop.add_signal_handler(sig, stop.set)
             watcher = asyncio.create_task(self.watch_policy())
             await stop.wait()
 
