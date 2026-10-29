@@ -69,7 +69,7 @@ What this guarantees, with the current policy:
 
 | IP seen only by | Bound by construction | Highest with today's `event_scores` |
 |---|---|---|
-| `auth_log` (0.5) | `100 × 0.5` = **50** | `auth_log` produces only `login_failed` (≤ 50): `(0.40×50 + 0.35×100 + 0.25×100 + 10) × 0.5` = **45** |
+| `auth_log` (0.5) | `(100 + 10) × 0.5` = **55** | `auth_log` produces only `login_failed` (≤ 50): `(0.40×50 + 0.35×100 + 0.25×100 + 10) × 0.5` = **45** |
 | a quarantined sensor (0) | **0**, and rule 2 → `MONITOR` | — |
 
 Both stay below `auto_block_threshold` (80), so the `auth_log` signal alone never blocks
@@ -92,9 +92,10 @@ honeypot events the IP can still be blocked: the scenario of Section 25.
     the next honeypot event is scored at full weight again. Rules 4 and 5 (active block, pending
     approval) keep existing items in place, so this only delays, never undoes, a decision.
   - **The NFR-03 guarantee depends on the thresholds.** It holds only while
-    `auto_block_threshold` is above `100 ×` the largest factor of a non-honeypot source. Follow-up
-    (Role 1, M5): `PolicyConfig` rejects a policy that breaks this, so a hot reload cannot
-    silently disable NFR-03.
+    `auto_block_threshold` is above `(100 + repeat_offender_bonus) ×` the largest factor of a
+    non-honeypot source (rounded half up). `PolicyConfig` rejects a policy that breaks this, so a
+    hot reload cannot silently disable NFR-03 (added 2026-10-29; the bound in the table was
+    first given as 50, without the bonus).
 - Affected quality attributes: correctness / false positives (+), security against rogue sensors
   (+), modifiability (+), detection of attacks seen only by secondary sources (−).
 - Condition for revisiting the decision: a secondary source needs rules of its own (for example a

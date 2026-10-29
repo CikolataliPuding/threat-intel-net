@@ -101,3 +101,15 @@ async def test_indicator_store_records_blocks(redis: FakeAsyncRedis) -> None:
     assert snap is not None
     assert (snap.state, snap.block_count) == (IndicatorState.BLOCKED, 1)
     assert snap.block_expires_at == NOW + timedelta(seconds=3600)
+
+
+async def test_indicator_store_keeps_the_first_seen_time(redis: FakeAsyncRedis) -> None:  # #108
+    store = RedisIndicatorStore(redis)
+    await store.record(decision(Outcome.MONITOR))
+    later = decision(Outcome.AUTO_BLOCK, ttl=3600).model_copy(
+        update={"created_at": NOW + timedelta(minutes=5)}
+    )
+    await store.record(later)
+    snap = await store.snapshot("1.2.3.4")
+    assert snap is not None
+    assert snap.first_seen == NOW  # set by the first decision, not moved by later ones

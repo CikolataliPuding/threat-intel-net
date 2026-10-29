@@ -24,6 +24,7 @@
 | 2.13 | 2026-10-26 | M3 decisions: approval timeout kept (#10, Section 13.4); retention periods kept, audit archive manual (#11, Section 20.3); Prometheus and Grafana mandatory (#12, Sections 6, 7.2, 22.4); replay IP source (#13, Sections 13.2, 31); ADR-007 and ADR-020 accepted: Section 14 gateway channel and retry rule, Section 17.1 `GATEWAY_*` variables |
 | 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
 | 2.18 | 2026-10-28 | Sections 29 and 30.4: integration and security tests run on every PR against disposable PostgreSQL, Redis and RabbitMQ services in CI (`TEST_*` variables); Section 28: `tests/integration/test_engine_broker.py` for NFR-08, NFR-09 and FR-05 |
+| 2.20 | 2026-10-29 | Section 13.3: an `auth_log`-only IP scores at most 55 (the repeat-offender bonus is inside the factor); Section 17.3: `PolicyConfig` rejects a policy in which a secondary source alone could reach `auto_block_threshold` (NFR-03, ADR-017) |
 
 ### How to read this document
 
@@ -799,7 +800,7 @@ if previously blocked: raw += 10   (repeat offender)
 score = min(100, round(raw × source_confidence))
 ```
 
-> Thanks to `source_confidence`, an IP seen only by `auth_log` scores at most 50; it cannot be automatically blocked on its own, but combined with a honeypot signal it can cross the threshold. This is a design decision against the "real user mistyped their password" false positive.
+> Thanks to `source_confidence`, an IP seen only by `auth_log` scores at most `(100 + 10) × 0.5 = 55` (the repeat-offender bonus is multiplied too); it cannot be automatically blocked on its own, but combined with a honeypot signal it can cross the threshold. This is a design decision against the "real user mistyped their password" false positive.
 
 `breakdown` is always stored with the decision → traceability scenario.
 
@@ -1017,7 +1018,7 @@ whitelist_static:               # Cannot be deleted from the panel; changed only
 ### 17.3 Hot Reload Rules
 
 1. The engine polls the file's modification time every `POLICY_RELOAD_INTERVAL_S`; it can also be triggered immediately with a `config.reload` fanout message.
-2. The new file is validated with Pydantic (`PolicyConfig` in `shared/threatnet_shared/schemas.py`; strict except the `enrichment` section, so a typo in a threshold is rejected). **If invalid, the old policy is kept** and an alert is raised. Without a valid policy at start-up the engine does not start.
+2. The new file is validated with Pydantic (`PolicyConfig` in `shared/threatnet_shared/schemas.py`; strict except the `enrichment` section, so a typo in a threshold is rejected; a policy in which a non-honeypot source alone could reach `auto_block_threshold` is rejected too, NFR-03, ADR-017). **If invalid, the old policy is kept** and an alert is raised. Without a valid policy at start-up the engine does not start.
 3. If `version` is not greater than the previous version, the load is rejected.
 4. The valid policy is swapped atomically (an event in flight completes with the old version).
 5. Every policy version is written to the `config_versions` table with its content and who loaded it; every decision carries `policy_version`. So the question "which rules was this decision made with?" can always be answered.
