@@ -134,6 +134,23 @@ async def _until(check: Callable[[], Awaitable[bool]], message: str) -> None:
         await asyncio.sleep(0.05)
 
 
+async def _next_dead_letter(channel: aio_pika.abc.AbstractChannel) -> AbstractIncomingMessage:
+    """The next message in `raw-events.dlq`, waiting for it. `Queue.get(timeout=...)` does not
+    wait for a message (its timeout is for the call), and the engine dead-letters a rejected
+    event only after it has published the alert, so an immediate get can find the queue empty."""
+    dlq = await channel.get_queue(f"{mq.RAW_EVENTS_QUEUE}.dlq")
+    found: list[AbstractIncomingMessage] = []
+
+    async def arrived() -> bool:
+        message = await dlq.get(fail=False)
+        if message is not None:
+            found.append(message)
+        return bool(found)
+
+    await _until(arrived, "no message reached raw-events.dlq")
+    return found[0]
+
+
 def _event(sensor_id: str, event_type: str, **overrides: Any) -> RawEvent:
     sensor_type, _zone = SENSORS[sensor_id]
     data: dict[str, Any] = {
@@ -281,8 +298,8 @@ async def test_body_impersonation_is_rejected_with_a_security_alert(
             "high",
             "user_id_mismatch",
         )
-        dlq = await channel.get_queue(f"{mq.RAW_EVENTS_QUEUE}.dlq")
-        dead = await dlq.get(timeout=TIMEOUT_S)
+        dead = await _next_dead_letter(channel)
+        assert json.loads(dead.body)["sensor_id"] == "ssh-02"
         await dead.ack()
 
 
@@ -292,12 +309,6 @@ async def test_invalid_message_goes_to_the_dead_letter_queue(
     await _publish_as("ssh-01", sensor_password, b'{"not": "an event"}')
     async with await aio_pika.connect(RABBIT) as admin:
         channel = await admin.channel()
-        dlq = await channel.get_queue(f"{mq.RAW_EVENTS_QUEUE}.dlq")
-
-        async def dead_lettered() -> bool:
-            return ((await dlq.declare()).message_count or 0) > 0
-
-        await _until(dead_lettered, "invalid message did not reach the DLQ")
-        message = await dlq.get(timeout=TIMEOUT_S)
+        message = await _next_dead_letter(channel)
         assert json.loads(message.body) == {"not": "an event"}
         await message.ack()
