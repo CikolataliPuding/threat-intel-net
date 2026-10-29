@@ -1,0 +1,10 @@
+# Cowrie user database: user:x:password. "*" accepts any password, "!pw" rejects it.
+# Replaces the default list; names match a typical web server so logins look plausible.
+root:x:!root
+root:x:!password
+root:x:!123456
+root:x:*
+ubuntu:x:*
+deploy:x:*
+www-data:x:*
+admin:x:*

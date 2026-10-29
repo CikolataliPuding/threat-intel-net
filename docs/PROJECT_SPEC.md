@@ -13,6 +13,18 @@
 | 2.2 | 2026-09-23 | English translation (section numbers unchanged); document files renamed to `PROJECT_PLAN.md` and `TEAM_LEAD_GUIDE.md` |
 | 2.3 | 2026-10-05 | Section 9 idempotent unblock (`-exist`); Section 13.2 `mock_reputation.json` location; Section 21 gateway restart row; Section 22.3 `decided_at` = `Decision.created_at`; Section 36 two decisions closed |
 | 2.4 | 2026-10-05 | Section 33 five-person team: Role 5 (honeypots, their parsers, `auth_log`, security tests); ADR-013 owner Role 5 |
+| 2.5 | 2026-10-05 | Section 8 `tools/gen_json_schema.py`; Section 28 contract test for schemas; Section 30.3 `make schemas` |
+| 2.6 | 2026-10-17 | Section 7.1–7.2 link to the rendered C4 diagrams (`docs/uml/c4-context-and-containers.md`) |
+| 2.7 | 2026-10-18 | Two engine instances (#104): per-IP row lock in the decision step (13.4), idempotent sliding windows (13.1), single-runner periodic jobs (12.3, 13.4, 20.3), write-through sensor status cache (12.3), conditional `block_count` (14) |
+| 2.8 | 2026-10-22 | ADR-018 accepted: Section 10.4 breakdown has `repeat_offender_bonus` and `total`, example corrected (89); Section 36: thresholds and ADR-018 closed; Section 35.1 adds ADR-018 |
+| 2.9 | 2026-10-23 | Engine core: Section 17.2 `normalization.max_clock_skew_seconds`; policy validated by `PolicyConfig` in `shared/schemas.py`; Section 28 unit test for policy loading |
+| 2.10 | 2026-10-23 | Section 13.4: one open item per IP — an open alert or a pending approval below the auto-block threshold produces no new decision; ADR-004 and ADR-010 amended |
+| 2.11 | 2026-10-24 | First end-to-end run: Section 11 work queues are quorum queues (`x-delivery-limit`); Section 13.1 window member format; Section 17.1 broker admin, lab sensor password, `RAW_EVENTS_MAX_LENGTH`, `ENGINE_DEDUP_TTL_S`; Sections 8 and 30.3 lab scripts and targets |
+| 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
+| 2.13 | 2026-10-26 | M3 decisions: approval timeout kept (#10, Section 13.4); retention periods kept, audit archive manual (#11, Section 20.3); Prometheus and Grafana mandatory (#12, Sections 6, 7.2, 22.4); replay IP source (#13, Sections 13.2, 31); ADR-007 and ADR-020 accepted: Section 14 gateway channel and retry rule, Section 17.1 `GATEWAY_*` variables |
+| 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
+| 2.18 | 2026-10-28 | Sections 29 and 30.4: integration and security tests run on every PR against disposable PostgreSQL, Redis and RabbitMQ services in CI (`TEST_*` variables); Section 28: `tests/integration/test_engine_broker.py` for NFR-08, NFR-09 and FR-05 |
+| 2.19 | 2026-10-29 | Persistence (#87): Section 15 columns of `events`, `enrichments`, `decisions`, `approvals`, `actions` and `alerts`; database roles as `NOLOGIN` group roles created by the first migration, with a trigger guarding `audit_log`; Section 28 FR-14 unit test; Section 30.3 `make db-migrate` |
 
 ### How to read this document
 
@@ -262,7 +274,7 @@ U9 --> FW
 | Orchestration | Docker Compose | Whole system on one machine |
 | Testing | pytest, pytest-asyncio, testcontainers (optional) | |
 | Attack simulation | Nmap, Hydra, curl scripts | Only inside the lab network |
-| Observability | Prometheus client library (+ optional Prometheus/Grafana) | Section 22 |
+| Observability | Prometheus client library, Prometheus server and Grafana (mandatory, #12) | Section 22 |
 | HTTP client / mock | httpx, respx | External API mocks in tests |
 | Code quality | ruff, black, mypy, gitleaks | Mandatory in CI |
 | UML | PlantUML, Mermaid | `docs/uml/` |
@@ -272,6 +284,8 @@ U9 --> FW
 ## 7. Architectural Views (C4 and 4+1)
 
 ### 7.1 C4 Level 1 — System Context
+
+> Rendered C4 Level 1 and Level 2 diagrams with element catalogues: [`docs/uml/c4-context-and-containers.md`](/docs/uml/c4-context-and-containers.md). The sketches below are the summary; the linked file is kept in sync with Sections 7, 9 and 11.
 
 ```mermaid
 flowchart TB
@@ -306,17 +320,17 @@ flowchart TB
 | Action Agent | Python | Executing `BlockCommand`s, TTL tracking | No |
 | Gateway | Linux + iptables/ipset | Perimeter firewall simulation | Yes (ipset) |
 | Panel | FastAPI + React/HTMX | REST API, WebSocket, UI | No |
-| Metrics collector (optional) | Prometheus | Collecting metrics | Yes |
+| Metrics collector | Prometheus + Grafana | Collecting metrics, dashboards | Yes |
 
 ### 7.3 4+1 View Mapping
 
 | View | Question | Where in this document |
 |---|---|---|
 | Scenario (+1) | What is the system used for? | Section 5 use cases |
-| Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams |
+| Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams; detailed [class, activity and indicator state diagrams](/docs/uml/logical-view.md) (`docs/uml/`) |
 | Process | Who talks to whom at runtime? | Section 24.2 sequence diagram, Section 11 messaging, Section 13 pipeline |
-| Development | How is the code organized? | Section 8 repository structure, component diagram (`docs/uml/`) |
-| Physical | Where does it run? | Section 9 topology, deployment diagram (`docs/uml/`) |
+| Development | How is the code organized? | Section 8 repository structure, [component diagram](/docs/uml/component-and-deployment.md#component-diagram--development-view) (`docs/uml/`) |
+| Physical | Where does it run? | Section 9 topology, [deployment diagram](/docs/uml/component-and-deployment.md#deployment-diagram--physical-view) (`docs/uml/`) |
 
 ### 7.4 Architectural Styles
 
@@ -380,10 +394,14 @@ threat-intel-net/
 │   ├── sensor_admin.py        # Issue/revoke sensor credentials
 │   ├── policy_reload.py       # Publish a config.reload message (Section 17.3)
 │   ├── verify_audit_chain.py  # Verify the audit log hash chain (ADR-014)
+│   ├── gen_json_schema.py     # Generate shared/json_schema/ from schemas.py (`make schemas`)
+│   ├── lab_setup.py           # Lab bootstrap: broker users, approved lab sensors (`make lab-setup`)
+│   ├── watch_decisions.py     # Live decisions and alerts in the terminal until the panel exists
 │   └── wait_healthy.sh        # Wait for health check during rolling updates (Section 18.3)
-├── attack-sim/                # Scenario scripts, load generator, latency test
+├── attack-sim/                # Scenario scripts (demo_bruteforce.py), load generator, latency test
 ├── ops/
-│   └── prometheus.yml
+│   ├── prometheus.yml
+│   └── grafana/               # Provisioned datasource and quality-scenario dashboard (#12)
 ├── docs/
 │   ├── adr/
 │   ├── uml/
@@ -407,7 +425,7 @@ Three base Docker networks are used (the fourth, the internal network, is in Sec
 | Network | Contents | Purpose |
 |---|---|---|
 | `attacker_net` | Attacker containers, gateway | Simulated "internet" |
-| `dmz_net` | Honeypots, sensor agents, gateway | The zone where sensors live |
+| `dmz_net` | Honeypots, gateway | The zone where sensors live |
 | `mgmt_net` | RabbitMQ, engine, Redis, PostgreSQL, panel, action-agent, sensor agents, gateway | Management plane; the attacker cannot reach it |
 
 Traffic from attacker containers to the DMZ is **routed through the gateway container** (with `ip route` in the attacker container; requires the `NET_ADMIN` capability). On the gateway:
@@ -429,6 +447,8 @@ A fourth network is added to the lab topology:
 | Network | Contents | Purpose |
 |---|---|---|
 | `internal_net` | Internal honeypot (`ssh-int-01`), "insider" attacker container, simulated user machine | Organization's internal network; lateral movement detection |
+
+Sensor agents, internal and DMZ alike, read their honeypot's log from a volume and are attached only to `mgmt_net`, so they cannot bridge a sensor zone and the management plane.
 
 Every sensor has a **zone**: `dmz` or `internal`. The zone is taken from the **sensor registry** (Section 12), not from the sensor's own claim; this way a compromised sensor cannot present itself as being in a different zone.
 
@@ -487,6 +507,16 @@ Cowrie mapping:
 | `cowrie.command.input` | `command` (`details.input`) |
 | `cowrie.session.file_download` | `file_download` (`details.url`, `details.shasum`) |
 
+HTTP honeypot mapping (`sensors/http-honeypot`, `parsers/http_parser.py`):
+
+| Request | `event_type` |
+|---|---|
+| Any request to a decoy or unknown path (`/admin`, `/wp-login.php`, `/.env`, ...) | `http_probe` |
+| Credential POST to a decoy login form (`/admin`, `/wp-login.php`) | `login_failed` (`details.username`, masked password) |
+| A request carrying a known attack pattern (path traversal, SQL injection, log4shell, ...) | `http_exploit_attempt` (`details.rules` names the patterns) |
+
+An attack pattern wins over a credential POST. A credential POST is `login_failed` and not `http_exploit_attempt` because `login_failed` is scored per attempt (Section 13.3, 20 + 2 per event, at most 50) while `http_exploit_attempt` is a flat 60, which would over-score ordinary brute force (#43).
+
 ### 10.2 NormalizedEvent (inside the pipeline)
 
 `RawEvent` + the following fields:
@@ -525,8 +555,8 @@ Cowrie mapping:
 {
   "decision_id": "…uuid…",
   "ip": "203.0.113.7",
-  "score": 86,
-  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0 },
+  "score": 89,
+  "breakdown": { "behavior": 80, "reputation": 92, "spread": 60, "weights_used": {"behavior": 0.40, "reputation": 0.35, "spread": 0.25}, "source_confidence": 1.0, "repeat_offender_bonus": 10, "total": 89 },
   "outcome": "AUTO_BLOCK",        // "AUTO_BLOCK" | "PENDING_APPROVAL" | "ALERT" | "MONITOR"
   "policy_version": 7,
   "triggering_event_id": "b1c7e3a0-…",
@@ -536,6 +566,8 @@ Cowrie mapping:
   "created_at": "…"
 }
 ```
+
+`breakdown` holds every input of the Section 13.3 formula, so the score can be recomputed from it: `0.40×80 + 0.35×92 + 0.25×60 = 79.2`, plus the repeat-offender bonus `10` → `89.2`, × `source_confidence 1.0` → `89`. `total` always equals `score`; the schema rejects a decision where they differ (ADR-018).
 
 ### 10.5 BlockCommand (`actions` queue → action-agent)
 
@@ -587,6 +619,7 @@ Rules:
 - **Security:** All connections use TLS (`amqps`). Every service and every sensor has its own user; permissions follow the principle of least privilege (sensors can only write, see Section 12.2).
 - **Publisher confirms:** The sensor agent and the engine verify with a confirm that the broker accepted the message; if no confirm arrives the message is written to the buffer.
 - **Overflow policy:** `x-max-length` and `x-overflow: reject-publish` on the `raw-events` queue. If the queue is full the publish is rejected and the agent switches to its local buffer (ADR-016).
+- **Work queues are quorum queues.** `raw-events` and `actions` are declared as quorum queues (durable, as required) with `x-delivery-limit: 3` and a dead-letter route to `<queue>.dlq`: the broker counts deliveries, so "to the DLQ after 3 failed attempts" needs no application bookkeeping. A message that can never succeed (invalid, rejected event) is rejected without requeue and goes to the DLQ at once.
 
 ---
 
@@ -619,9 +652,11 @@ Every 30 s with routing key `sensor.heartbeat.<sensor_id>` (schema: Section 10.6
 1. Unknown `sensor_id` → insert into the `sensors` table as `QUARANTINED`, publish a notification to the panel.
 2. Known sensor whose metadata (`sensor_type`, `zone`, major version of `agent_version`) differs from the registry → move to `QUARANTINED`, alert.
 3. Otherwise update `last_heartbeat_at`; if `OFFLINE`, return it to `ACTIVE`.
-4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert.
+4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert. Runs as a periodic job (below).
 
-The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event.
+The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event. The cache is **write-through**: whoever changes a sensor's status (the registry on a heartbeat, the panel on approve / reject / disable / enable) writes the database first and then overwrites the cache entry; if the cache write fails it deletes the entry. A status change therefore takes effect on the next event, not after the TTL; the TTL only bounds staleness if both the write and the delete fail.
+
+**Periodic jobs with two engine instances (ADR-012).** Every periodic job (the `OFFLINE` check above, the approval timeout in Section 13.4, the retention cleanup in Section 20.3) runs on both instances but does work on only one per run: it first calls `pg_try_advisory_lock(<job key>)` and skips the run if another instance holds the lock. PostgreSQL rather than Redis holds the lock, so the jobs still run in Redis degraded mode, and the lock is released automatically if the holder's connection dies. Every transition a job makes is a conditional update (`UPDATE … WHERE state = <expected> … RETURNING`), and audit rows and alerts are written only for the rows actually returned, so even an accidental double run produces each transition once.
 
 ### 12.4 Trade-off
 
@@ -650,8 +685,9 @@ class Filter(Protocol):
 5. Whitelist check (set in Redis + CIDR list) → `is_whitelisted`.
 6. Write `received_at`. Take `sensor_zone` and `sensor_status` from the sensor registry (cached in Redis, Section 12). If `user_id` ≠ `sensor_id`, reject the event and raise a security alert. Take `source_confidence` from the policy (`scoring.source_confidence`); 0 if the sensor is `QUARANTINED` or `DISABLED`.
 7. Update the Redis sliding window counters:
-   - `win:events:{ip}` → sorted set, events in the last 10 minutes
-   - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes
+   - `win:events:{ip}` → sorted set, events in the last 10 minutes; member = `<event_type>|<event_id>` (the type is needed for the behaviour score), score = event timestamp
+   - `win:sensors:{ip}` → sensors that saw it in the last 10 minutes; member = `sensor_id`, score = latest event timestamp
+   Using `event_id` / `sensor_id` as the member makes the update idempotent: an event redelivered after a crash between this step and the database write is added again with the same member and is not counted twice (Section 11, Rule 7).
 
 ### 13.2 Enrichment
 
@@ -684,7 +720,7 @@ Adding a new source = a new `ThreatIntelAdapter` subclass + registration in the 
 
 > **Lab reality (very important):** Attacker containers use private IPs (`172.x`); external APIs return no meaningful data for these IPs and private IPs must not be sent to external services. Therefore:
 > - If `ip_class == "private"`, external adapters return `not_applicable` and the **MockThreatIntelAdapter** takes over (lab IP → reputation mapping in `policy/mock_reputation.json`, mounted at `/etc/threatnet/mock_reputation.json`, see `MOCK_REPUTATION_FILE` in Section 17.1).
-> - To show that the real APIs work there is a separate **"replay" demo mode**: synthetic events are produced from a small list of known malicious public IPs; these IPs really are looked up in AbuseIPDB, but no real traffic is sent anywhere.
+> - To show that the real APIs work there is a separate **"replay" demo mode**: synthetic events are produced from a small list of known malicious public IPs; these IPs really are looked up in AbuseIPDB, but no real traffic is sent anywhere. **Source (#13):** about 10 IPv4 addresses from the public blocklist.de SSH list, refreshed shortly before the demo and **not committed** (third-party addresses stay out of the repository), plus three well-known benign resolvers as controls that must end in `MONITOR`.
 
 #### Tiered enrichment policy (quota saving)
 
@@ -778,16 +814,20 @@ Order matters:
 
 1. `is_whitelisted` → always `MONITOR` (whatever the score). Reason `whitelisted`.
 2. `source_confidence == 0` (quarantined/disabled sensor) → `MONITOR`. Reason `sensor_not_active`.
-3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`.
+3. `sensor_zone == "internal"` → score-independent `ALERT` (ADR-010). Reason `internal_zone`. If an alert for this IP is still open (`ALERTED`, not yet closed by the analyst) → no new decision, only update the score.
 4. If an active block already exists → do not produce a new decision, only update the score.
-5. If a `PENDING_APPROVAL` already exists and the score has risen to ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`.
+5. If a `PENDING_APPROVAL` already exists: score ≥ `auto_block_threshold` → escalate to `AUTO_BLOCK`; otherwise → no new decision, only update the score.
+
+Rules 3–5 keep **one open item per IP**: an insider who runs fifty commands raises one alert, and an IP that keeps probing stays one entry in the approval queue, with its score kept up to date.
 6. Score ≥ `auto_block_threshold` (80) → `AUTO_BLOCK`
-7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`)
+7. `approval_threshold` (50) ≤ score < 80 → `PENDING_APPROVAL` (panel approval queue; `MONITORING` after `approval_timeout_minutes`, marked "timed out"; a timeout never escalates to a block, #10: an attack that continues pushes the score to ≥ 80 and rule 5 blocks it anyway)
 8. Score < 50 → `MONITOR`
 
 **TTL (increasing penalty):** first block 1 hour; each subsequent block of the same IP doubles it; upper bound 24 hours.
 
 Thresholds, weights, zone rules and TTLs are not hard-coded; they live in `policy.yaml` (Section 17.2).
+
+**Concurrency between the two engine instances (ADR-012).** Steps 4–8 and the persistence of the decision (Section 13.5) run in **one database transaction that holds a row lock on the IP's indicator** (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE` on `indicators.ip`). If two events of the same IP are processed at the same time on different instances, the second waits for the first to commit and then sees its result, so rules 4 and 5 ("active block exists", "pending approval exists") hold and at most one decision is produced. The lock is per IP and held only for the decision and its write, so different IPs are processed in parallel.
 
 ### 13.5 Persistence and publishing
 
@@ -800,10 +840,12 @@ The decision (with `policy_version` and `triggering_event_id`) + breakdown + enr
 - Consumes the `actions` queue; turns the command into a **Command** object (`BlockCommand.execute()`, `BlockCommand.undo()`).
 - Works behind the `FirewallAdapter` interface: `IpsetFirewallAdapter` (real), `DryRunFirewallAdapter` (test).
 - **Defense in depth:** Checks the whitelist *again* before applying. Even if the engine has a bug, a whitelisted IP is not blocked.
-- Commands are idempotent (`ipset add ... -exist`).
+- Commands are idempotent (`ipset add ... -exist`). `indicators.block_count` is incremented only by a conditional update that succeeds when the indicator was not already `BLOCKED` with an unexpired block, so a duplicate or concurrent `BLOCK` for the same IP does not escalate the next TTL early (ADR-005).
 - Writes the result (`executed`, `failed`, `skipped_whitelisted`) to the `actions` table and the audit log.
 - The TTL is handled by the `ipset` timeout; the agent also periodically moves expired blocks to `EXPIRED` (for panel consistency).
-- If the `ipset` command fails: 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED` and an alert (Section 21).
+- Commands reach the gateway over a minimal HTTP receiver on `mgmt_net` (`POST /block`, `POST /unblock` with a bearer token, unauthenticated `GET /health` with `boot_id` and `rules_loaded`; ADR-020). The agent needs no capabilities and no host access.
+- If the `ipset` command fails (`5xx`, `503` or a transport error): 3 retries (1, 2, 4 s); then `failed`, indicator `BLOCK_FAILED` and an alert (Section 21). `4xx` answers (invalid input, wrong token) are deterministic and are not retried: `failed` at once (ADR-020).
+- The agent polls `/health` every `GATEWAY_CHECK_INTERVAL_S`; when `boot_id` changes it re-applies every unexpired block with its remaining TTL (Section 21, gateway restart).
 
 ---
 
@@ -881,6 +923,10 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | Variable | Service | Example / default | Description |
 |---|---|---|---|
 | `RABBITMQ_URL` | all | `amqps://engine:***@rabbitmq:5671/` | Service-specific user |
+| `RABBITMQ_ADMIN_USER` / `RABBITMQ_ADMIN_PASSWORD` | rabbitmq, `tools/lab_setup.py` | `admin` / — | Broker bootstrap only; no service connects with it |
+| `LAB_SENSOR_PASSWORD` | `tools/lab_setup.py`, attack-sim | — | Lab only: password of the lab sensor users until `sensor_admin.py` issues per-sensor credentials (#47) |
+| `RAW_EVENTS_MAX_LENGTH` | engine | `100000` | `x-max-length` of `raw-events` (ADR-016; final value after the load test) |
+| `ENGINE_DEDUP_TTL_S` | engine | `86400` | Interim: how long a processed `event_id` is remembered in Redis until `events.event_id` is UNIQUE in PostgreSQL (#87) |
 | `REDIS_URL` | engine, panel, action-agent | `redis://redis:6379/0` | |
 | `DATABASE_URL` | engine, panel, action-agent | `postgresql+asyncpg://...` | Service-specific DB role |
 | `ABUSEIPDB_API_KEY` | engine | — | Never committed |
@@ -901,8 +947,14 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `SENSOR_BUFFER_MAX_MB` | sensor-agent | `100` | |
 | `HEARTBEAT_INTERVAL_S` | sensor-agent | `30` | |
 | `PASSWORD_HMAC_KEY` | sensor-agent | — | Section 20 |
+| `HTTP_HONEYPOT_LOG_PATH` | http-honeypot | `/var/log/http-honeypot/access.json` | JSON access log the HTTP sensor agent tails (`SENSOR_LOG_PATH` of that agent). Sensor-local: contains the credential fields of login POSTs in clear (Section 36) |
+| `HTTP_HONEYPOT_PUBLIC_PORT` | http-honeypot | `80` | Port reported as `dst_port`; the container itself listens on 8080 and Compose maps the public port. The honeypot also reads `SENSOR_ID` |
 | `FIREWALL_ADAPTER` | action-agent | `ipset` | `ipset` \| `dryrun` |
 | `IPSET_NAME` | action-agent | `threatnet_block` | |
+| `GATEWAY_URL` | action-agent | `http://gateway:9099` | Gateway command receiver on `mgmt_net` (ADR-020) |
+| `GATEWAY_TOKEN` | action-agent, gateway | — | Bearer token for `/block` and `/unblock`; never committed or logged |
+| `GATEWAY_CHECK_INTERVAL_S` | action-agent | `10` | `/health` polling; a new `boot_id` triggers re-applying active blocks |
+| `EXPIRY_SWEEP_INTERVAL_S` | action-agent | `30` | Moves expired blocks to `EXPIRED` (Section 14) |
 | `PANEL_SECRET_KEY` | panel | — | Session signing |
 | `LOG_LEVEL` | all | `INFO` | |
 | `METRICS_PORT` | engine, action-agent, panel | `9100` | |
@@ -955,6 +1007,9 @@ enrichment:
   timeout_seconds: 3
   circuit_breaker: { failure_threshold: 5, open_seconds: 60 }
 
+normalization:
+  max_clock_skew_seconds: 60    # Events further in the future are rejected (Section 13.1, step 3)
+
 whitelist_static:               # Cannot be deleted from the panel; changed only in this file
   - 172.20.0.0/16               # mgmt_net
   - 172.21.0.1/32               # gateway
@@ -964,7 +1019,7 @@ whitelist_static:               # Cannot be deleted from the panel; changed only
 ### 17.3 Hot Reload Rules
 
 1. The engine polls the file's modification time every `POLICY_RELOAD_INTERVAL_S`; it can also be triggered immediately with a `config.reload` fanout message.
-2. The new file is validated with Pydantic. **If invalid, the old policy is kept** and an alert is raised.
+2. The new file is validated with Pydantic (`PolicyConfig` in `shared/threatnet_shared/schemas.py`; strict except the `enrichment` section, so a typo in a threshold is rejected). **If invalid, the old policy is kept** and an alert is raised. Without a valid policy at start-up the engine does not start.
 3. If `version` is not greater than the previous version, the load is rejected.
 4. The valid policy is swapped atomically (an event in flight completes with the old version).
 5. Every policy version is written to the `config_versions` table with its content and who loaded it; every decision carries `policy_version`. So the question "which rules was this decision made with?" can always be answered.
@@ -1078,6 +1133,8 @@ The sensor agent transforms the password **before** sending it to the message br
 
 Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this password?" are possible, but the password itself cannot be recovered. The key exists only on the sensor agents.
 
+**Sensor-local log (decided, #43):** the log a honeypot writes for its agent (`cowrie.json`, the HTTP honeypot access log) still contains the real password, because masking happens in the agent and the HMAC key exists only there. This log is parser **input**, not storage: it lives on a volume shared only between the honeypot and its agent, is never published, shipped or backed up, and nothing else mounts it. Masking in the honeypot instead would put the HMAC key on the most exposed container (T-09).
+
 ### 20.3 Retention Periods
 
 | Data | Period | At the end of the period |
@@ -1089,7 +1146,9 @@ Thanks to HMAC, frequency analyses such as "how many distinct IPs tried this pas
 | Indicators with no activity for 90 days | 90 days | Last IP octet masked |
 | Redis cache | TTLs in Section 17.2 | Deleted automatically |
 
-The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock).
+The cleanup job is a scheduled task that runs daily (inside `engine`, on a single instance with a lock; see "Periodic jobs" in Section 12.3).
+
+**Decided (#11):** every deletion and the indicator masking are implemented, with the periods configurable in `policy.yaml` (shortened for the demo, not in code). Indicators in an active state (`BLOCKED`, `BLOCK_FAILED`, `PENDING_APPROVAL`, `ALERTED`) are never masked. The 1-year audit archive is a **manual** admin step: automating it would need an application role that can delete audit rows, which ADR-014 forbids, and the project never reaches one year.
 
 ### 20.4 Access and Transfer
 
@@ -1118,6 +1177,7 @@ Every AI agent and developer handles failures according to this table; they do n
 | Panel | Crashed | Health check | The system keeps working autonomously; pending decisions wait until timeout | Restart |
 | `policy.yaml` | Invalid | Validation error | Old policy kept, alert | File is fixed |
 | Poison message | Cannot be parsed | Validation error | To the `*.dlq` queue after 3 attempts | DLQ counter on the panel; manual review |
+| Sensor parser | A sensor log line is malformed or incomplete (not JSON, no source IP, no valid timestamp) | The parser returns `None` | The line is skipped, the agent keeps tailing, no event is published | Fix the parser or the honeypot; the original line stays in the sensor's own log |
 | Clock skew | Sensor clock ahead | `timestamp` > receive time + 60 s | Event rejected, sensor warning | Sensor NTP configuration |
 
 General rule: **Write first, then publish, ack last.** If a step fails no ack is sent; the message is redelivered and idempotency prevents double processing.
@@ -1170,7 +1230,7 @@ Detection→block time = `executed_at − timestamp` (first triggering event). P
 | `threatnet_agent_buffer_bytes` | gauge | `sensor_id` |
 | `threatnet_policy_version` | gauge | — |
 
-The panel's "System health" screen shows a summary of these metrics. Grafana is optional.
+The panel's "System health" screen shows a summary of these metrics. **Prometheus and Grafana are mandatory (#12):** Prometheus scrapes every `/metrics` endpoint (`ops/prometheus.yml`), and Grafana has a provisioned dashboard for the quality scenarios (detection→block latency for QS-01, the pipeline time series without gaps for QS-06, queue depth for QS-12). The panel stays the analysts' tool; Grafana is the measurement and demo view.
 
 ### 22.5 Alerts
 
@@ -1201,11 +1261,23 @@ Queue depth > 5000, action delay > 30 s, circuit breaker open > 5 min, sensor `O
 
 ```mermaid
 classDiagram
+    class Normalizer {
+        +normalize(raw, amqp_user_id) PipelineContext
+    }
     class Filter {
-        <<interface>>
+        <<protocol>>
         +process(ctx) PipelineContext
     }
-    Filter <|.. Normalizer
+    class Pipeline {
+        +run(ctx) PipelineContext
+    }
+    Normalizer ..> PipelineContext : creates
+    Normalizer --> SensorRegistry
+    Normalizer --> ProcessedEvents
+    Normalizer --> DynamicWhitelist
+    Normalizer --> WindowStore
+    Normalizer --> IndicatorStore
+    Pipeline o-- Filter
     Filter <|.. Enricher
     Filter <|.. Scorer
     Filter <|.. DecisionMaker
@@ -1226,13 +1298,12 @@ classDiagram
     Enricher --> CircuitBreaker
 
     class ScoringStrategy {
-        <<abstract>>
+        <<protocol>>
+        +name
         +score(ctx) ScoreBreakdown
     }
-    ScoringStrategy <|-- WeightedScoringStrategy
+    ScoringStrategy <|.. WeightedScoringStrategy
     Scorer --> ScoringStrategy
-
-    DecisionMaker --> Policy
 
     class Command {
         <<interface>>
@@ -1249,6 +1320,8 @@ classDiagram
     FirewallAdapter <|.. IpsetFirewallAdapter
     FirewallAdapter <|.. DryRunFirewallAdapter
 ```
+
+The `Normalizer` is the entry stage: it turns a `RawEvent` into the `PipelineContext`, and its I/O goes through the five ports shown (Redis and PostgreSQL behind them, fakes in tests). Every later stage is a `Filter`. Persisting and publishing are done by the engine's message handler after the pipeline (ADR-008). Detailed target-design diagrams (engine, action agent, activity, indicator states) and the implementation status: [`docs/uml/logical-view.md`](/docs/uml/logical-view.md).
 
 ### 24.2 Sequence diagram — from brute-force to automatic block
 
@@ -1293,23 +1366,30 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DETECTED
-    DETECTED --> ENRICHED
-    ENRICHED --> SCORED
-    SCORED --> BLOCKED: dmz and score ≥ 80
-    SCORED --> PENDING_APPROVAL: dmz and 50 ≤ score < 80
-    SCORED --> MONITORING: score < 50 / whitelisted / quarantined sensor
-    SCORED --> ALERTED: internal zone
-    PENDING_APPROVAL --> BLOCKED: analyst approval / score rose to ≥ 80
-    PENDING_APPROVAL --> MONITORING: analyst rejection / timeout
-    BLOCKED --> BLOCK_FAILED: ipset error (3 retries)
+    [*] --> Processing: first event of the IP
+    state Processing {
+        DETECTED --> ENRICHED
+        ENRICHED --> SCORED
+    }
+    Processing --> MONITORING: score < 50, whitelisted or sensor not active
+    Processing --> PENDING_APPROVAL: dmz, 50 ≤ score < 80
+    Processing --> BLOCKED: dmz, score ≥ 80
+    Processing --> ALERTED: internal zone
+    PENDING_APPROVAL --> PENDING_APPROVAL: new event, score < 80 (score updated only)
+    PENDING_APPROVAL --> BLOCKED: analyst approval or score ≥ 80
+    PENDING_APPROVAL --> MONITORING: analyst rejection or timeout (no escalation)
+    ALERTED --> ALERTED: new event (score updated only)
+    ALERTED --> MONITORING: analyst closed
+    BLOCKED --> BLOCKED: new event (score updated only)
+    BLOCKED --> BLOCK_FAILED: gateway error (3 retries)
     BLOCK_FAILED --> BLOCKED: manual retry
     BLOCKED --> EXPIRED: TTL ended
     BLOCKED --> MONITORING: manual removal
-    ALERTED --> MONITORING: analyst closed
-    EXPIRED --> SCORED: new event
-    MONITORING --> SCORED: new event
+    EXPIRED --> Processing: new event
+    MONITORING --> Processing: new event
 ```
+
+DETECTED, ENRICHED and SCORED are **transient**: one event is normalized, enriched, scored and decided in one pass, and the indicator is written only with the outcome; no committed row holds them (they stay in the enum, Section 18.2). The self-transitions are the "one open item per IP" rule of Section 13.4.
 
 ### 24.4 State diagram — sensor
 
@@ -1356,7 +1436,7 @@ Each scenario uses the SEI format: **source → stimulus → environment → res
 | QS-08 | NFR-08 | A randomly selected block | The chain event → enrichment → score breakdown → policy version → action can be traced from the panel | Manual inspection |
 | QS-09 | NFR-09 | A sensor without credentials, or a quarantined one, injects heavy fake events | 0 blocks; unauthorized connection rejected; quarantined events `MONITOR` | `tests/security/test_rogue_sensor.py` |
 | QS-10 | NFR-10 | (a) SYN-only scan with a spoofed source IP, (b) a single connection from an IP with reputation 100 | Neither becomes `AUTO_BLOCK` | `tests/security/test_spoof_and_reputation.py` |
-| QS-11 | NFR-11 | Search the system for passwords | No plaintext password in the database, logs or queues | `grep` with a known password + DB query |
+| QS-11 | NFR-11 | Search the system for passwords | No plaintext password in the database, logs or queues (the sensor-local honeypot log, which is parser input, is excepted, Section 20.2) | `grep` with a known password + DB query |
 | QS-12 | NFR-12 | `load_gen.py` publishes 1000 events/s for 60 s | Loss 0; queue depth returns to zero afterwards | Metrics |
 
 Results are reported as tables and charts under `docs/quality/`; if a measured value misses the target, it is added to the ATAM risk list as a **finding**, not hidden.
@@ -1434,35 +1514,35 @@ Which component satisfies each requirement, which decision justifies it, which p
 
 | Requirement | Component(s) | ADR | Pattern | Verification |
 |---|---|---|---|---|
-| FR-01 | honeypots, sensor-agent parsers | 013 | Adapter (parser) | `tests/contract/test_parsers.py` |
+| FR-01 | honeypots, sensor-agent parsers | 013 | Adapter (parser) | `tests/contract/test_parsers.py`, `tests/contract/test_cowrie_parser.py`, `tests/contract/test_http_parser.py`, `tests/unit/test_http_honeypot.py`, `tests/unit/test_http_classify.py` |
 | FR-02 | sensor-agent `buffer.py` | 002, 016 | Publish-Subscribe | `tests/integration/test_agent_buffer.py` |
 | FR-03 | sensor-agent `heartbeat.py`, engine `registry/` | 009 | — | `tests/integration/test_registry.py` |
 | FR-04 | engine `registry/`, normalizer | 009 | — | QS-09 |
-| FR-05 | engine `normalize/` | 013 | Pipes and Filters | `tests/unit/test_normalizer.py` |
+| FR-05 | engine `normalize/`, `shared/` schemas, engine `main.py` | 013 | Pipes and Filters | `tests/unit/test_normalizer.py`, `tests/unit/test_engine_handle.py`, `tests/contract/test_schemas.py`, `tests/integration/test_engine_broker.py` (invalid message → DLQ) |
 | FR-06 | engine `enrich/adapters/` | 006 | Adapter, Factory | `tests/unit/test_private_ip_never_external.py` |
 | FR-07 | `cache.py`, `rate_limiter.py`, `circuit_breaker.py` | 006 | Cache-Aside, Circuit Breaker | `tests/unit/test_circuit_breaker.py`, QS-07 |
 | FR-08 | engine `score/` | 004, 017 | Strategy | `tests/unit/test_weighted_scoring.py` |
 | FR-09 | engine `decide/policy.py` | 004, 010 | — | `tests/unit/test_policy.py` |
 | FR-10 | policy, action-agent | 004 | — | QS-03 |
-| FR-11 | action-agent, gateway | 005 | Command | `tests/integration/test_ttl.py` |
+| FR-11 | action-agent, gateway, `BlockCommand` schema | 005 | Command | `tests/integration/test_ttl.py`, `tests/contract/test_schemas.py` (BLOCK requires a TTL) |
 | FR-12 | panel backend | 004 | Command | `tests/e2e/test_approval_flow.py` |
 | FR-13 | panel | 015 | Observer | NFR-13 user test |
 | FR-14 | persistence `audit_log` | 014 | — | `tests/unit/test_audit_hash_chain.py`, `tests/integration/test_audit_chain.py` |
-| FR-15 | engine `config/` | 011 | — | `tests/integration/test_policy_reload.py` |
+| FR-15 | engine `config/` | 011 | — | `tests/unit/test_policy_config.py`, `tests/integration/test_policy_reload.py` |
 | FR-16 | policy `zone_rules` | 010 | — | `tests/e2e/test_internal_zone_alert.py` |
 | FR-17 | engine `registry/` | 009 | — | `tests/integration/test_sensor_offline.py` |
 | FR-18 | attack-sim replay | 006 | — | Demo step 7 |
-| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | QS-03 |
+| FR-19 | `authlog_parser.py` | 013, 017 | Adapter | `tests/contract/test_authlog_parser.py`, QS-03 (`tests/security/test_authlog_never_blocks.py`) |
 | NFR-01 | whole pipeline | 002, 003, 008 | — | QS-01 |
 | NFR-02 | RabbitMQ, engine | 002, 012 | — | QS-02 |
 | NFR-04 | sensor-agent, registry | 009, 013 | Publish-Subscribe | QS-04 |
 | NFR-05 | adapter factory | 006 | Adapter, Factory | QS-05 |
 | NFR-06 | engine, registry, config | 011, 012, 013 | — | QS-06 |
 | NFR-07 | enrich | 006 | Circuit Breaker | QS-07 |
-| NFR-08 | persistence, logging | 014 | — | QS-08 |
-| NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09 |
-| NFR-10 | scoring | 017 | Strategy | QS-10 |
-| NFR-11 | sensor-agent `masking.py` | — | — | QS-11 |
+| NFR-08 | persistence, logging | 014 | — | QS-08, `tests/integration/test_engine_broker.py` (`BlockCommand.decision_id` → decision) |
+| NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09, `tests/unit/test_engine_handle.py` (impersonation), `tests/integration/test_engine_broker.py` (broker `user_id` and topic permissions, T-01, T-12) |
+| NFR-10 | scoring | 017 | Strategy | QS-10 (`tests/security/test_spoof_and_reputation.py`) |
+| NFR-11 | sensor-agent `masking.py` | — | — | QS-11 (`tests/security/test_no_plaintext_password.py`) |
 | NFR-12 | RabbitMQ, engine | 003, 012, 016 | — | QS-12 |
 
 ---
@@ -1473,9 +1553,9 @@ Which component satisfies each requirement, which decision justifies it, which p
 |---|---|---|---|---|
 | Unit | Pure logic: scoring, policy, parsers, normalizer, circuit breaker (with a fake clock), rate limiter, masking | pytest | Every commit / PR | ≥ 70% coverage in core modules |
 | Contract | Schemas: every parser output and every published message is validated against `shared/json_schema/`; golden files (real Cowrie log samples → expected `RawEvent`) | pytest, jsonschema | Every PR | All parsers and message types |
-| Integration | Engine + real RabbitMQ/Redis/PostgreSQL; external APIs mocked | pytest, testcontainers or compose | On merge to `main` | Main flows |
+| Integration | Engine + real RabbitMQ/Redis/PostgreSQL; external APIs mocked | pytest, CI services | Every PR and on merge to `main` | Main flows |
 | End-to-end | Whole system + `attack-sim` scenarios | docker compose, bash | Weekly and before the demo | All quality scenarios (Section 26) |
-| Security | Fake sensor, spoofing, reputation poisoning, unauthorized panel access, plaintext password search | pytest | On merge to `main` | QS-09, QS-10, QS-11, T-01…T-12 |
+| Security | Fake sensor, spoofing, reputation poisoning, unauthorized panel access, plaintext password search | pytest | Every PR and on merge to `main` | QS-09, QS-10, QS-11, T-01…T-12 |
 | Load | `load_gen.py` | Python | Week 11 | QS-12 |
 
 Rules:
@@ -1483,6 +1563,7 @@ Rules:
 - Time-dependent logic (TTL, circuit breaker, windows) is tested with an injectable clock (`Clock` interface); no `sleep`.
 - Every bug fix comes with a test that reproduces the bug.
 - Fixtures live under `tests/fixtures/`; fixtures containing real API keys are forbidden.
+- Integration tests reach real services only through `TEST_DATABASE_URL`, `TEST_REDIS_URL`, `TEST_RABBITMQ_URL` and `TEST_RABBITMQ_MGMT_URL`, and skip when they are unset. They create roles and users and flush data, so these variables point to **disposable** services only (the CI services in `.github/workflows/ci.yml`), never to the lab stack.
 
 ---
 
@@ -1524,11 +1605,15 @@ Rules:
 | `make quality` | Measure all quality scenarios, write to `docs/quality/` |
 | `make demo` | Reset and prepare the demo environment |
 | `make audit-verify` | Verify the audit log hash chain |
+| `make schemas` | Regenerate the JSON Schema files after a `schemas.py` change |
+| `make lab-setup` | Create the broker users and register the lab sensors as approved |
+| `make watch` | Print the engine's decisions and alerts live |
+| `make demo-attack` | Run the brute-force scenario (and an insider contact) against the broker |
 | `make db-migrate` | Apply the Alembic migrations (additive only) |
 
 ### 30.4 CI (`.github/workflows/ci.yml`)
 
-Every PR: lint → type check → unit → contract → gitleaks. On merge to `main`, additionally: integration and security tests.
+Every PR and every push to `main`: lint → type check → unit → contract → gitleaks, then integration and security tests against disposable PostgreSQL, Redis and RabbitMQ services. Running them on PRs means a change is tested against real services before it is merged, not after.
 
 ---
 
@@ -1550,7 +1635,7 @@ Every PR: lint → type check → unit → contract → gitleaks. On merge to `m
 | 11:00 | TTL | A short-TTL block is lifted automatically | FR-11 |
 | 11:30 | Closing | Three main trade-offs and known limits | Section 27 |
 
-**Preparation:** A clean environment with `make demo`; a policy version with TTL set to 60 s for the TTL demo; the replay IP list must not be cached beforehand.
+**Preparation:** A clean environment with `make demo`; a policy version with TTL set to 60 s for the TTL demo; the replay IP list is refreshed the day before (#13) and must not be cached beforehand.
 **Plan B:** The whole demo is recorded on screen in advance; if the live environment causes trouble, switch to the recording.
 
 ---
@@ -1663,21 +1748,24 @@ What was chosen and a one-sentence rationale.
 | ADR-015 | Panel frontend technology | React, HTMX | Role 4 |
 | ADR-016 | Queue length limit + `reject-publish` + agent buffer | Unbounded queue, `drop-head` | Role 2 |
 | ADR-017 | Source-based confidence factor (`source_confidence`) | Equal weight for all sensors, processing the secondary sensor in a separate pipeline | Role 1 |
+| ADR-018 | `total` and `repeat_offender_bonus` in the score breakdown | Recompute in the panel, free-form explanation steps | Role 1 |
 | ADR-019 | Gateway container routing with ipset enforcement | Host DOCKER-USER chain | Role 2 |
+| ADR-020 | Action agent → gateway command channel (HTTP receiver on `mgmt_net`) | Shared network namespace, commands over RabbitMQ | Role 3 |
 
 ---
 
 ## 36. Open Decisions (to be settled as a team)
 
 - [ ] Frontend: React or HTMX? (ADR-015)
-- [ ] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week)
-- [ ] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated.
-- [ ] Source of the public malicious IP list for replay demo mode.
-- [ ] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout.
+- [x] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week) **Decided (#6):** gateway container, ADR-019 (Proposed until re-run on Linux/macOS).
+- [x] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated. **Decided (ADR-004, accepted):** keep 80/50, derived from what the score can reach; re-evaluate once after QS-01/QS-03 (week 11).
+- [x] Source of the public malicious IP list for replay demo mode. **Decided (#13):** blocklist.de SSH list, refreshed before the demo, not committed; benign resolvers as controls (Section 13.2).
+- [x] Approval timeout (currently 4 hours), and whether to escalate to an automatic block instead of `MONITORING` on timeout. **Decided (#10):** keep 240 minutes → `MONITORING`, no escalation; escalating would turn the approval tier into a delayed automatic block and undo ADR-004. The value stays in `policy.yaml` (shortened for the demo).
 - [ ] Queue length limit and agent buffer size (ADR-016) to be finalized after the load test.
-- [ ] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified?
-- [ ] Is Prometheus mandatory, or is the panel's health screen enough?
-- [ ] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)?
+- [x] Are the retention periods (Section 20.3) sufficient for the course, or will they be simplified? **Decided (#11):** keep the periods, configurable; the audit archive is manual (Section 20.3).
+- [x] Is Prometheus mandatory, or is the panel's health screen enough? **Decided (#12):** Prometheus and Grafana are mandatory (Section 22.4).
+- [x] Cowrie for the internal honeypot, or a different service (e.g. fake SMB)? **Decided (team lead, 2026-10-27, #9):** a second Cowrie instance for `ssh-int-01` (`honeypot_ssh`, zone `internal`) with its **own persona**, different from the DMZ honeypots (Section 9.2: an attractive internal name such as `db-backup-02`). Fake SMB is future work, because a new `sensor_type` needs a schema change and an ADR (Section 10.1, Rule 2).
 - [x] Location of `mock_reputation.json`: Section 13.2 says `engine/.../adapters/`, Section 17.1 says `/etc/threatnet/`. The skeleton keeps it under `policy/` and mounts it at `/etc/threatnet/`; should 13.2 be corrected accordingly? **Decided (#7):** keep it in `policy/`; Section 13.2 corrected.
 - [x] `decided_at`: Section 22.3 requires it for latency measurement, but the `Decision` schema in Section 10.4 only has `created_at`. Is `created_at` treated as `decided_at`, or is a field added (requires an ADR)? **Decided (#8):** `created_at` is the decision time; no schema change.
-- [ ] Will ADR-018 (`ScoreBreakdown` fields) be accepted?
+- [x] Will ADR-018 (`ScoreBreakdown` fields) be accepted? **Decided:** accepted 2026-10-22; `total == score` enforced in the schema.
+- [x] Plaintext password in the sensor-local log (#43): Section 20.2 masks in the sensor agent, and the HMAC key exists only there, so the log a honeypot writes (`cowrie.json`, the HTTP honeypot access log) still carries the real password. QS-11 says "no plaintext password in the database, logs or queues". Is the sensor-local log accepted as parser input (current implementation: shared volume with the agent only, never shipped), or must the honeypot mask earlier (the HMAC key would then have to exist on the honeypot as well)? **Decided (team lead, 2026-10-24):** accepted as parser input on an agent-only volume; Sections 20.2 and 26 (QS-11) updated.

@@ -1,5 +1,5 @@
 # Behavior configuration — hot-reloaded (PROJECT_SPEC Section 17.2)
-version: 1
+version: 2
 
 windows:
   behavior_seconds: 600
@@ -44,6 +44,9 @@ enrichment:
   cache_ttl_seconds: { abuseipdb: 21600, virustotal: 43200, negative: 3600 }
   timeout_seconds: 3
   circuit_breaker: { failure_threshold: 5, open_seconds: 60 }
+
+normalization:
+  max_clock_skew_seconds: 60    # events further in the future are rejected (Section 13.1, step 3)
 
 whitelist_static:
   - 172.20.0.0/16

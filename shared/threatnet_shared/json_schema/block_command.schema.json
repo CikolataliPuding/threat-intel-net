@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ActionType": {
+      "enum": [
+        "BLOCK",
+        "UNBLOCK"
+      ],
+      "title": "ActionType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "if": {
+    "properties": {
+      "action": {
+        "const": "BLOCK"
+      }
+    }
+  },
+  "properties": {
+    "command_id": {
+      "format": "uuid",
+      "title": "Command Id",
+      "type": "string"
+    },
+    "action": {
+      "$ref": "#/$defs/ActionType"
+    },
+    "ip": {
+      "title": "Ip",
+      "type": "string"
+    },
+    "ttl_seconds": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ttl Seconds"
+    },
+    "decision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Decision Id"
+    },
+    "actor": {
+      "default": "system",
+      "pattern": "^(system|analyst:[^\\s:]+)$",
+      "title": "Actor",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action",
+    "ip"
+  ],
+  "then": {
+    "properties": {
+      "ttl_seconds": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ttl_seconds"
+    ]
+  },
+  "title": "BlockCommand",
+  "type": "object"
+}
