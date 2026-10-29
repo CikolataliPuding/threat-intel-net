@@ -23,6 +23,7 @@
 | 2.12 | 2026-10-24 | Section 10.1 HTTP honeypot event mapping; Section 17.1 HTTP honeypot variables; Section 21 sensor parser row; Section 28 FR-01 test; Section 28 tests for `auth_log`, QS-10, QS-11; Sections 20.2, 26 and 36: plaintext password in the sensor-local log decided (#43); ADR-013 accepted |
 | 2.13 | 2026-10-26 | M3 decisions: approval timeout kept (#10, Section 13.4); retention periods kept, audit archive manual (#11, Section 20.3); Prometheus and Grafana mandatory (#12, Sections 6, 7.2, 22.4); replay IP source (#13, Sections 13.2, 31); ADR-007 and ADR-020 accepted: Section 14 gateway channel and retry rule, Section 17.1 `GATEWAY_*` variables |
 | 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
+| 2.18 | 2026-10-28 | Sections 29 and 30.4: integration and security tests run on every PR against disposable PostgreSQL, Redis and RabbitMQ services in CI (`TEST_*` variables); Section 28: `tests/integration/test_engine_broker.py` for NFR-08, NFR-09 and FR-05 |
 
 ### How to read this document
 
@@ -1515,7 +1516,7 @@ Which component satisfies each requirement, which decision justifies it, which p
 | FR-02 | sensor-agent `buffer.py` | 002, 016 | Publish-Subscribe | `tests/integration/test_agent_buffer.py` |
 | FR-03 | sensor-agent `heartbeat.py`, engine `registry/` | 009 | — | `tests/integration/test_registry.py` |
 | FR-04 | engine `registry/`, normalizer | 009 | — | QS-09 |
-| FR-05 | engine `normalize/`, `shared/` schemas, engine `main.py` | 013 | Pipes and Filters | `tests/unit/test_normalizer.py`, `tests/unit/test_engine_handle.py`, `tests/contract/test_schemas.py` |
+| FR-05 | engine `normalize/`, `shared/` schemas, engine `main.py` | 013 | Pipes and Filters | `tests/unit/test_normalizer.py`, `tests/unit/test_engine_handle.py`, `tests/contract/test_schemas.py`, `tests/integration/test_engine_broker.py` (invalid message → DLQ) |
 | FR-06 | engine `enrich/adapters/` | 006 | Adapter, Factory | `tests/unit/test_private_ip_never_external.py` |
 | FR-07 | `cache.py`, `rate_limiter.py`, `circuit_breaker.py` | 006 | Cache-Aside, Circuit Breaker | `tests/unit/test_circuit_breaker.py`, QS-07 |
 | FR-08 | engine `score/` | 004, 017 | Strategy | `tests/unit/test_weighted_scoring.py` |
@@ -1536,8 +1537,8 @@ Which component satisfies each requirement, which decision justifies it, which p
 | NFR-05 | adapter factory | 006 | Adapter, Factory | QS-05 |
 | NFR-06 | engine, registry, config | 011, 012, 013 | — | QS-06 |
 | NFR-07 | enrich | 006 | Circuit Breaker | QS-07 |
-| NFR-08 | persistence, logging | 014 | — | QS-08 |
-| NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09, `tests/unit/test_engine_handle.py` (impersonation) |
+| NFR-08 | persistence, logging | 014 | — | QS-08, `tests/integration/test_engine_broker.py` (`BlockCommand.decision_id` → decision) |
+| NFR-09 | registry, RabbitMQ permissions | 009 | — | QS-09, `tests/unit/test_engine_handle.py` (impersonation), `tests/integration/test_engine_broker.py` (broker `user_id` and topic permissions, T-01, T-12) |
 | NFR-10 | scoring | 017 | Strategy | QS-10 (`tests/security/test_spoof_and_reputation.py`) |
 | NFR-11 | sensor-agent `masking.py` | — | — | QS-11 (`tests/security/test_no_plaintext_password.py`) |
 | NFR-12 | RabbitMQ, engine | 003, 012, 016 | — | QS-12 |
@@ -1550,9 +1551,9 @@ Which component satisfies each requirement, which decision justifies it, which p
 |---|---|---|---|---|
 | Unit | Pure logic: scoring, policy, parsers, normalizer, circuit breaker (with a fake clock), rate limiter, masking | pytest | Every commit / PR | ≥ 70% coverage in core modules |
 | Contract | Schemas: every parser output and every published message is validated against `shared/json_schema/`; golden files (real Cowrie log samples → expected `RawEvent`) | pytest, jsonschema | Every PR | All parsers and message types |
-| Integration | Engine + real RabbitMQ/Redis/PostgreSQL; external APIs mocked | pytest, testcontainers or compose | On merge to `main` | Main flows |
+| Integration | Engine + real RabbitMQ/Redis/PostgreSQL; external APIs mocked | pytest, CI services | Every PR and on merge to `main` | Main flows |
 | End-to-end | Whole system + `attack-sim` scenarios | docker compose, bash | Weekly and before the demo | All quality scenarios (Section 26) |
-| Security | Fake sensor, spoofing, reputation poisoning, unauthorized panel access, plaintext password search | pytest | On merge to `main` | QS-09, QS-10, QS-11, T-01…T-12 |
+| Security | Fake sensor, spoofing, reputation poisoning, unauthorized panel access, plaintext password search | pytest | Every PR and on merge to `main` | QS-09, QS-10, QS-11, T-01…T-12 |
 | Load | `load_gen.py` | Python | Week 11 | QS-12 |
 
 Rules:
@@ -1560,6 +1561,7 @@ Rules:
 - Time-dependent logic (TTL, circuit breaker, windows) is tested with an injectable clock (`Clock` interface); no `sleep`.
 - Every bug fix comes with a test that reproduces the bug.
 - Fixtures live under `tests/fixtures/`; fixtures containing real API keys are forbidden.
+- Integration tests reach real services only through `TEST_DATABASE_URL`, `TEST_REDIS_URL`, `TEST_RABBITMQ_URL` and `TEST_RABBITMQ_MGMT_URL`, and skip when they are unset. They create roles and users and flush data, so these variables point to **disposable** services only (the CI services in `.github/workflows/ci.yml`), never to the lab stack.
 
 ---
 
@@ -1608,7 +1610,7 @@ Rules:
 
 ### 30.4 CI (`.github/workflows/ci.yml`)
 
-Every PR: lint → type check → unit → contract → gitleaks. On merge to `main`, additionally: integration and security tests.
+Every PR and every push to `main`: lint → type check → unit → contract → gitleaks, then integration and security tests against disposable PostgreSQL, Redis and RabbitMQ services. Running them on PRs means a change is tested against real services before it is merged, not after.
 
 ---
 
