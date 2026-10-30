@@ -1,4 +1,4 @@
-.PHONY: install up down logs test test-all lint schemas lab-setup watch demo-attack sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify
+.PHONY: install up down logs test test-all lint schemas lab-setup watch demo-attack sensor-add sensor-revoke engine-rollout policy-reload attack quality demo audit-verify db-migrate
 
 install:
 	pip install -e ".[dev]" -e ./shared -e ./engine
@@ -59,3 +59,6 @@ demo:
 
 audit-verify:
 	python tools/verify_audit_chain.py
+
+db-migrate:            ## Section 15: additive Alembic migrations, DATABASE_URL from .env
+	alembic -c engine/threatnet_engine/persistence/alembic.ini upgrade head
