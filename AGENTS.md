@@ -25,6 +25,7 @@
 | 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
 | 2.15 | 2026-10-28 | Section 7.3 links the component and deployment diagrams (`docs/uml/component-and-deployment.md`); Section 9: sensor agents on `mgmt_net` only, `dmz_net` holds honeypots and the gateway (#110) |
 | 2.16 | 2026-10-28 | Section 24.3: `BLOCK_FAILED` after 3 retries or at once on `4xx` (ADR-020); logical view: `completeness` is `none` when no reputation provider answered (review of #113) |
+| 2.17 | 2026-10-30 | Sections 7.3 and 24.2 link the enrichment and automatic block sequence diagrams (`docs/uml/sequence-enrichment-and-block.md`, #36) |
 | 2.18 | 2026-10-28 | Sections 29 and 30.4: integration and security tests run on every PR against disposable PostgreSQL, Redis and RabbitMQ services in CI (`TEST_*` variables); Section 28: `tests/integration/test_engine_broker.py` for NFR-08, NFR-09 and FR-05 |
 
 ### How to read this document
@@ -329,7 +330,7 @@ flowchart TB
 |---|---|---|
 | Scenario (+1) | What is the system used for? | Section 5 use cases |
 | Logical | What abstractions exist? | Section 24.1 class diagram, Sections 24.3–24.4 state diagrams; detailed [class, activity and indicator state diagrams](/docs/uml/logical-view.md) (`docs/uml/`) |
-| Process | Who talks to whom at runtime? | Section 24.2 sequence diagram, Section 11 messaging, Section 13 pipeline |
+| Process | Who talks to whom at runtime? | Section 24.2 sequence diagram, Section 11 messaging, Section 13 pipeline; detailed [enrichment and automatic block sequence diagrams](/docs/uml/sequence-enrichment-and-block.md) (`docs/uml/`) |
 | Development | How is the code organized? | Section 8 repository structure, [component diagram](/docs/uml/component-and-deployment.md#component-diagram--development-view) (`docs/uml/`) |
 | Physical | Where does it run? | Section 9 topology, [deployment diagram](/docs/uml/component-and-deployment.md#deployment-diagram--physical-view) (`docs/uml/`) |
 
@@ -1362,6 +1363,9 @@ sequenceDiagram
     AA->>DB: Action + audit_log
     Att-xGW: Subsequent packets are dropped
 ```
+
+The diagram above is the happy path. The failure paths of enrichment (tier 0, private IP, cache, circuit breaker, rate limiter, degraded mode) and of blocking (row lock, duplicate delivery, whitelist re-check, the ADR-020 retry rule, `BLOCK_FAILED`, expiry, gateway restart): [`docs/uml/sequence-enrichment-and-block.md`](/docs/uml/sequence-enrichment-and-block.md).
+
 ### 24.3 State diagram — threat indicator
 
 ```mermaid
