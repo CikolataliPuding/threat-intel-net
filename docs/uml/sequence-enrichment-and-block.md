@@ -6,8 +6,9 @@ lives: enrichment (ADR-006) and blocking (ADR-005, Section 14). Mermaid source; 
 
 ## 1. Enrichment of one IP (Enricher, Section 13.2)
 
-Covers: tier 0 skip, private IP, cache hit, cache miss, circuit open, rate limited, provider
-failure, and the VirusTotal ambiguous band.
+Covers: tier 0 skip, private IP, cache hit, cache miss, circuit open (including a half-open
+trial taken by the other engine instance), rate limited, provider failure, and the VirusTotal
+ambiguous band.
 
 ```mermaid
 sequenceDiagram
@@ -40,7 +41,10 @@ sequenceDiagram
             alt circuit OPEN (less than 60 s since opened)
                 CB-->>EN: no
                 Note over EN: abuseipdb -> circuit_open (no call, no token spent)
-            else CLOSED, or HALF_OPEN trial lock acquired
+            else HALF_OPEN, trial lock held by the other engine instance
+                CB-->>EN: no
+                Note over EN: abuseipdb -> circuit_open (only one trial call for both instances)
+            else CLOSED, or HALF_OPEN trial lock acquired by this instance
                 CB-->>EN: yes
                 EN->>RL: take 1 token (Lua, atomic)
                 alt bucket empty
@@ -81,9 +85,9 @@ be enforced; local adapters still run.
 
 ## 2. Automatic block (decision → firewall, Sections 13.5 and 14)
 
-Covers: write-then-publish-then-ack, idempotent redelivery, whitelist re-check, the ADR-020
-retry rule (`5xx`, `503` and transport errors retried, `4xx` not), `BLOCK_FAILED`, TTL expiry,
-and gateway restart reconciliation.
+Covers: the IP's row lock, write-then-publish-then-ack, idempotent redelivery, whitelist
+re-check (also on re-apply), the ADR-020 retry rule (`5xx`, `503` and transport errors retried,
+`4xx` not), `BLOCK_FAILED`, TTL expiry, and gateway restart reconciliation.
 
 ```mermaid
 sequenceDiagram
@@ -96,7 +100,8 @@ sequenceDiagram
     participant GW as Gateway receiver<br/>(ipset)
     participant UI as Panel
 
-    EN->>DB: one transaction: decision + breakdown + enrichment + audit row
+    EN->>DB: one transaction holding the IP's row lock: decision + breakdown + enrichment + audit row
+    Note over EN,DB: the row lock keeps two engine instances from deciding twice for one IP (Section 13.4, ADR-012)
     EN->>MQ: publish decision (decisions exchange)
     EN->>MQ: publish BlockCommand (actions queue)
     EN->>MQ: ack raw event
@@ -147,7 +152,12 @@ sequenceDiagram
             GW-->>AA: new boot_id
             AA->>DB: active blocks (expires_at > now)
             loop each active block
-                AA->>GW: POST /block {ip, ttl_seconds = expires_at - now} (remaining TTL, ADR-005)
+                AA->>WL: is ip whitelisted now? (defence in depth, T-11)
+                alt whitelisted since it was blocked
+                    AA->>DB: actions(skipped_whitelisted) + audit row (not re-applied)
+                else not whitelisted
+                    AA->>GW: POST /block {ip, ttl_seconds = expires_at - now} (remaining TTL, ADR-005)
+                end
             end
             AA->>MQ: alert "gateway restarted, N blocks re-applied"
         end
