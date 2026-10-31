@@ -125,8 +125,9 @@ planned #73). FR-06 private IPs never leave — `tests/unit/test_private_ip_neve
   `reject-publish` → agent switches to its local buffer (ADR-016); `prefetch_count = 20`; queue
   depth alert at 5000; tiered enrichment keeps external calls per IP, not per event.
 - **Verification:** QS-12 (1000 events/s for 60 s, zero loss).
-- **Residual risk:** Medium (if the agent buffer fills up, oldest `connection` events are dropped
-  and counted).
+- **Residual risk:** Medium (if the agent buffer fills up, the lowest-scoring events are dropped
+  first, `connection` and `http_probe`, then the oldest of any type; every drop is counted and
+  alerted, Section 21).
 
 ### T-09 Honeypot used as a jump point (Elevation of privilege)
 - **Scenario:** Cowrie is escaped; the attacker uses the container to reach `mgmt_net` or the

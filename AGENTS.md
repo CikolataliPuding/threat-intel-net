@@ -29,6 +29,7 @@
 | 2.18 | 2026-10-28 | Sections 29 and 30.4: integration and security tests run on every PR against disposable PostgreSQL, Redis and RabbitMQ services in CI (`TEST_*` variables); Section 28: `tests/integration/test_engine_broker.py` for NFR-08, NFR-09 and FR-05 |
 | 2.20 | 2026-10-29 | Section 13.3: an `auth_log`-only IP scores at most 55 (the repeat-offender bonus is inside the factor); Section 17.3: `PolicyConfig` rejects a policy in which a secondary source alone could reach `auto_block_threshold` (NFR-03, ADR-017) |
 | 2.21 | 2026-10-31 | Sections 7.3 and 24.4 link the sensor state diagram (`docs/uml/sensor-state.md`, #35) |
+| 2.22 | 2026-10-31 | Sensor lifecycle decisions from the review of #121 and #120: Sections 10.6, 12.1, 12.3 (events of an `OFFLINE` sensor, `REJECTED` credentials, metadata change outside `ACTIVE`, approved zone, audit rows, recovery), Section 16 (source states of the sensor actions), Section 21 (agent buffer drop order and drain), Sections 22.4–22.5 (`threatnet_agent_dropped_events_total`, loss alert, `sensor_registered` / `sensor_recovered`), Section 24.4 (new transitions); Section 11 and 17.1: the `raw-events` limit is a broker policy (ADR-016); ADR-009 amended |
 | 2.23 | 2026-10-31 | ADR-015 accepted: Sections 6 and 7.2 panel frontend = HTMX + server-rendered HTML; Section 36 frontend decision closed |
 
 ### How to read this document
@@ -598,7 +599,7 @@ An attack pattern wins over a credential POST. A credential POST is `login_faile
 }
 ```
 
-`declared_zone` is only a suggestion at first registration; the authoritative value is written to the `sensors` table upon administrator approval.
+`declared_zone` is only a suggestion at first registration; the authoritative value is written to the `sensors` table upon administrator approval. Approval confirms the declared zone as it is; the approve action takes no zone. A wrong zone is corrected in the agent's `SENSOR_ZONE`, which sends the sensor back to `QUARANTINED` (Section 12.3, step 2).
 
 ---
 
@@ -623,7 +624,7 @@ Rules:
 - This structure directly satisfies the quality scenario "analysis engine down for 5 min → no event loss".
 - **Security:** All connections use TLS (`amqps`). Every service and every sensor has its own user; permissions follow the principle of least privilege (sensors can only write, see Section 12.2).
 - **Publisher confirms:** The sensor agent and the engine verify with a confirm that the broker accepted the message; if no confirm arrives the message is written to the buffer.
-- **Overflow policy:** `x-max-length` and `x-overflow: reject-publish` on the `raw-events` queue. If the queue is full the publish is rejected and the agent switches to its local buffer (ADR-016).
+- **Overflow policy:** max length and `reject-publish` overflow on the `raw-events` queue, applied as a RabbitMQ **policy** (`max-length`, `overflow`), not as queue arguments, so the limit can be changed on a running broker; a queue argument cannot be changed without deleting the queue. If the queue is full the publish is rejected and the agent switches to its local buffer (ADR-016).
 - **Work queues are quorum queues.** `raw-events` and `actions` are declared as quorum queues (durable, as required) with `x-delivery-limit: 3` and a dead-letter route to `<queue>.dlq`: the broker counts deliveries, so "to the DLQ after 3 failed attempts" needs no application bookkeeping. A message that can never succeed (invalid, rejected event) is rejected without requeue and goes to the DLQ at once.
 
 ---
@@ -638,9 +639,9 @@ Goal: new sensors are added **without restarting any component** (NFR-06), and f
 |---|---|---|
 | `QUARANTINED` | Seen for the first time, or metadata changed | Recorded, visible on the panel, `source_confidence = 0` → decision at most `MONITOR` |
 | `ACTIVE` | Approved by an administrator | Scored with full weight |
-| `OFFLINE` | No heartbeat for 90 s | Alert; automatically back to `ACTIVE` when a heartbeat arrives |
+| `OFFLINE` | No heartbeat for 90 s | Alert; events that still arrive are scored with full weight (a health state, not a trust state); back to `ACTIVE` only when a heartbeat arrives, not on an event |
 | `DISABLED` | Temporarily disabled by an administrator | Events recorded, not scored |
-| `REJECTED` | Rejected by an administrator | Credentials revoked; events rejected at the broker level |
+| `REJECTED` | Rejected by an administrator | Credentials revoked with `make sensor-revoke`, a manual step (the panel has no broker administration rights); until then events still arriving are recorded with `source_confidence = 0` → `MONITOR`, and the panel shows that the credentials are still active. Afterwards events are rejected at the broker level. A rejected `sensor_id` is never issued again (`sensor_admin.py` refuses it) |
 
 State diagram: Section 24.4.
 
@@ -654,10 +655,15 @@ State diagram: Section 24.4.
 
 Every 30 s with routing key `sensor.heartbeat.<sensor_id>` (schema: Section 10.6). The engine's registry module:
 
-1. Unknown `sensor_id` → insert into the `sensors` table as `QUARANTINED`, publish a notification to the panel.
-2. Known sensor whose metadata (`sensor_type`, `zone`, major version of `agent_version`) differs from the registry → move to `QUARANTINED`, alert.
-3. Otherwise update `last_heartbeat_at`; if `OFFLINE`, return it to `ACTIVE`.
-4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert. Runs as a periodic job (below).
+1. Unknown `sensor_id` → insert into the `sensors` table as `QUARANTINED`, publish a `sensor_registered` notification (Section 22.5).
+2. Known sensor whose metadata (`sensor_type`, `zone`, major version of `agent_version`) differs from the registry:
+   - `ACTIVE` or `OFFLINE` → move to `QUARANTINED`, alert;
+   - `DISABLED` → stays `DISABLED` (the administrator's decision is not overridden), alert; after `enable` the next heartbeat quarantines it;
+   - already `QUARANTINED` → the stored metadata are updated to the new values, so the administrator approves what the sensor claims now.
+3. Otherwise update `last_heartbeat_at`; if `OFFLINE`, return it to `ACTIVE`, close its open `OFFLINE` alert and publish a `sensor_recovered` notification.
+4. Periodic check (every 30 s): `ACTIVE` sensors whose `last_heartbeat_at` is older than 90 s → `OFFLINE` + alert. The conditional update repeats the age condition (`WHERE status = 'ACTIVE' AND last_heartbeat_at < now() - interval '90 seconds'`), so a heartbeat committed by the other instance in between keeps the sensor `ACTIVE`. Silent `DISABLED` and `QUARANTINED` sensors are not checked and raise nothing; the panel shows their `last_heartbeat_at`. Runs as a periodic job (below).
+
+Steps 1–4 write an audit row with actor `system:registry`, like every other status change (Section 16).
 
 The engine caches sensor status in Redis (`sensor:{id}:status`, TTL 60 s); the database is not queried on every event. The cache is **write-through**: whoever changes a sensor's status (the registry on a heartbeat, the panel on approve / reject / disable / enable) writes the database first and then overwrites the cache entry; if the cache write fails it deletes the entry. A status change therefore takes effect on the next event, not after the TTL; the TTL only bounds staleness if both the write and the delete fail.
 
@@ -900,6 +906,8 @@ The decision (with `policy_version` and `triggering_event_id`) + breakdown + enr
 | GET | `/metrics` | Prometheus metrics |
 | WS | `/ws/live` | Live stream from the `decisions` and `alerts` exchanges (Observer) |
 
+Sensor actions are accepted only from these states, otherwise `409 Conflict` (Section 24.4): `approve` from `QUARANTINED`; `enable` from `DISABLED`; `disable` from `ACTIVE` or `OFFLINE`; `reject` from every state except `REJECTED`, so a compromised sensor that is already active can be shut down. `reject` does not revoke the broker credentials (Section 12.1).
+
 Authentication: session-based login, argon2 password hashing, CSRF protection, failed-login limit. Two roles: `analyst` (approval, manual block, alerts) and `admin` (additionally sensors, whitelist, audit). The static whitelist cannot be changed from the panel. All write operations go to `audit_log`.
 
 ### Screens
@@ -929,7 +937,7 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `RABBITMQ_URL` | all | `amqps://engine:***@rabbitmq:5671/` | Service-specific user |
 | `RABBITMQ_ADMIN_USER` / `RABBITMQ_ADMIN_PASSWORD` | rabbitmq, `tools/lab_setup.py` | `admin` / — | Broker bootstrap only; no service connects with it |
 | `LAB_SENSOR_PASSWORD` | `tools/lab_setup.py`, attack-sim | — | Lab only: password of the lab sensor users until `sensor_admin.py` issues per-sensor credentials (#47) |
-| `RAW_EVENTS_MAX_LENGTH` | engine | `100000` | `x-max-length` of `raw-events` (ADR-016; final value after the load test) |
+| `RAW_EVENTS_MAX_LENGTH` | engine, `tools/lab_setup.py` | `100000` | Max length of `raw-events`, applied as a broker policy (ADR-016; final value after the load test). Until `shared/mq.py` moves to the policy it is still a queue argument |
 | `ENGINE_DEDUP_TTL_S` | engine | `86400` | Interim: how long a processed `event_id` is remembered in Redis until `events.event_id` is UNIQUE in PostgreSQL (#87) |
 | `REDIS_URL` | engine, panel, action-agent | `redis://redis:6379/0` | |
 | `DATABASE_URL` | engine, panel, action-agent | `postgresql+asyncpg://...` | Service-specific DB role |
@@ -1168,7 +1176,7 @@ Every AI agent and developer handles failures according to this table; they do n
 
 | Component | Failure | Detection | System behavior | Recovery |
 |---|---|---|---|---|
-| RabbitMQ | Unreachable | Connection error, health check | Sensor agents write events to their local buffer (up to `SENSOR_BUFFER_MAX_MB`); engine and agents reconnect with exponential backoff | When the connection returns the buffer is drained in order; if the buffer fills up the oldest `connection` events are dropped and their count is reported |
+| RabbitMQ | Unreachable | Connection error, health check | Sensor agents write events to their local buffer (up to `SENSOR_BUFFER_MAX_MB`); engine and agents reconnect with exponential backoff | When the connection returns the buffer is drained oldest first, with exponential backoff, stopping at the first rejection; while the buffer is not empty, new events are appended to it, so order is kept. If the buffer fills up, the lowest-scoring events are dropped first (`connection`, `http_probe`), then the oldest event of any type; every drop is counted per type (`threatnet_agent_dropped_events_total`) and alerted. The agent never stops reading the honeypot log. The same path applies when the broker rejects a publish because `raw-events` is full (ADR-016) |
 | Analysis engine (one instance) | Crashed | Health check, consumer count | The other instance takes over | Automatic restart |
 | Analysis engine (both instances) | Both down | Queue depth alert | Events accumulate in the queue, no loss (NFR-02) | Accumulated events are processed on startup |
 | Redis | Unreachable | Connection error | **Degraded mode:** no cache and no rate limiter → external API calls are stopped (quota protection), sliding windows are computed from PostgreSQL (slow), sensor status is read directly from the database. The panel shows degraded mode | Normal mode when Redis returns; the cache starts cold |
@@ -1232,13 +1240,14 @@ Detection→block time = `executed_at − timestamp` (first triggering event). P
 | `threatnet_decisions_total` | counter | `outcome`, `zone` |
 | `threatnet_sensors` | gauge | `status` |
 | `threatnet_agent_buffer_bytes` | gauge | `sensor_id` |
+| `threatnet_agent_dropped_events_total` | counter | `sensor_id`, `event_type` |
 | `threatnet_policy_version` | gauge | — |
 
 The panel's "System health" screen shows a summary of these metrics. **Prometheus and Grafana are mandatory (#12):** Prometheus scrapes every `/metrics` endpoint (`ops/prometheus.yml`), and Grafana has a provisioned dashboard for the quality scenarios (detection→block latency for QS-01, the pipeline time series without gaps for QS-06, queue depth for QS-12). The panel stays the analysts' tool; Grafana is the measurement and demo view.
 
 ### 22.5 Alerts
 
-Queue depth > 5000, action delay > 30 s, circuit breaker open > 5 min, sensor `OFFLINE`, `BLOCK_FAILED`, a message landing in a DLQ, invalid policy, `user_id` mismatch, `ALERT` (internal zone). Alerts are shown on the panel; there is no e-mail/Slack integration in the prototype.
+Queue depth > 5000, action delay > 30 s, circuit breaker open > 5 min, sensor `OFFLINE`, `BLOCK_FAILED`, a message landing in a DLQ, invalid policy, `user_id` mismatch, `ALERT` (internal zone), a sensor agent dropping buffered events (loss, Section 21; a rejected publish alone is not alerted). Info-level notifications on the same `alerts` exchange: `sensor_registered` and `sensor_recovered` (Section 12.3). Alerts are shown on the panel; there is no e-mail/Slack integration in the prototype.
 
 ---
 
@@ -1410,8 +1419,15 @@ stateDiagram-v2
     ACTIVE --> QUARANTINED: metadata changed
     ACTIVE --> DISABLED: administrator
     DISABLED --> ACTIVE: administrator
+    OFFLINE --> QUARANTINED: metadata changed
+    OFFLINE --> DISABLED: administrator
+    ACTIVE --> REJECTED: administrator rejection
+    OFFLINE --> REJECTED: administrator rejection
+    DISABLED --> REJECTED: administrator rejection
     REJECTED --> [*]
 ```
+
+A metadata change while `DISABLED` raises an alert but no transition (Section 12.3, step 2). `REJECTED` is terminal: a rejected `sensor_id` is never issued again.
 
 Who makes each transition, its side effects (alert, audit row, write-through status cache, credential revocation) and the cases this diagram does not define: [`docs/uml/sensor-state.md`](/docs/uml/sensor-state.md).
 
