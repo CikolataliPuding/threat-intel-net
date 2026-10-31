@@ -48,11 +48,24 @@ def test_shipped_policy_is_valid() -> None:
         {"scoring.spread_scores": {"two": 60}},
         {"scoring.source_confidence": {"honeypot_ssh": 1.0}},  # no default
         {"whitelist_static": ["not-a-network"]},
+        # NFR-03 / ADR-017: a secondary source alone must not reach auto_block_threshold
+        {"scoring.source_confidence.auth_log": 0.8},
+        {"scoring.source_confidence.default": 1.0},  # unknown sensor types fall back to it
+        {"decision.auto_block_threshold": 55, "decision.approval_threshold": 40},  # (100+10)*0.5
+        {"scoring.repeat_offender_bonus": 60},  # (100+60)*0.5 = 80
     ],
 )
 def test_invalid_policies_are_rejected(changes: dict[str, object]) -> None:
     with pytest.raises(PolicyError):
         parse_policy(variant(**changes))
+
+
+def test_secondary_source_guard_ignores_honeypots_and_allows_headroom() -> None:
+    # Honeypots are the primary signal and may reach the threshold on their own.
+    assert parse_policy(variant(**{"scoring.source_confidence.honeypot_ssh": 1.0}))
+    # 56 is the lowest threshold that (100 + 10) x 0.5 = 55 cannot reach.
+    text = variant(**{"decision.auto_block_threshold": 56, "decision.approval_threshold": 40})
+    assert parse_policy(text).config.decision.auto_block_threshold == 56
 
 
 def test_enrichment_section_accepts_keys_owned_by_the_enrichment_code() -> None:

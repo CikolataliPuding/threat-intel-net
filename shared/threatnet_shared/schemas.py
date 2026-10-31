@@ -26,6 +26,9 @@ from .enums import (
 # Every score and score component is 0-100 (Section 13.3).
 Score = Annotated[int, Field(ge=0, le=100)]
 
+# Honeypot sensor types are the primary signal; every other source is secondary (ADR-017).
+PRIMARY_SOURCE_PREFIX = "honeypot_"
+
 
 class Base(BaseModel):
     model_config = ConfigDict(extra="allow")  # tolerant reader: unknown fields are not rejected
@@ -272,3 +275,22 @@ class PolicyConfig(_StrictConfig):
     enrichment: EnrichmentConfig
     normalization: NormalizationConfig
     whitelist_static: list[IPv4Network | IPv6Network]
+
+    @model_validator(mode="after")
+    def _secondary_sources_never_auto_block(self) -> PolicyConfig:
+        """NFR-03 / ADR-017: an IP seen only by a secondary source (`auth_log`, or a sensor type
+        that falls back to `default`) must never reach `auto_block_threshold`. The highest score
+        such a source can produce is every component at 100 plus the repeat-offender bonus, times
+        its factor, rounded half up (Section 13.3). A hot reload that breaks this is rejected."""
+        bonus = self.scoring.repeat_offender_bonus
+        threshold = self.decision.auto_block_threshold
+        for source, factor in self.scoring.source_confidence.items():
+            if source.startswith(PRIMARY_SOURCE_PREFIX):
+                continue
+            # round_half_up(x) >= threshold  <=>  x >= threshold - 0.5
+            if (100 + bonus) * factor >= threshold - 0.5:
+                raise ValueError(
+                    f"source_confidence.{source}={factor} lets a secondary source alone reach "
+                    f"auto_block_threshold {threshold} (NFR-03, ADR-017)"
+                )
+        return self
