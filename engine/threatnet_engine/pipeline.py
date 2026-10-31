@@ -32,11 +32,13 @@ class WindowSnapshot:
 
 @dataclass(frozen=True)
 class IndicatorSnapshot:
-    """What the decision step needs to know about the IP's history (Section 13.4, rules 4-5)."""
+    """The IP's history: what the decision step needs (Section 13.4, rules 4-5) and what
+    enrichment reports as internal history (Section 10.3)."""
 
     state: IndicatorState
     block_count: int = 0  # successful blocks so far (Section 14, conditional increment)
     block_expires_at: datetime | None = None  # end of the current block, if any
+    first_seen: datetime | None = None  # `indicators.first_seen`; internal history (Section 10.3)
 
 
 @dataclass

@@ -119,16 +119,21 @@ class RedisIndicatorStore:
             return None
         data = {_decode(k): _decode(v) for k, v in raw.items()}
         expires = data.get("block_expires_at")
+        first_seen = data.get("first_seen")
         return IndicatorSnapshot(
             state=IndicatorState(data["state"]),
             block_count=int(data.get("block_count", 0)),
             block_expires_at=datetime.fromisoformat(expires) if expires else None,
+            first_seen=datetime.fromisoformat(first_seen) if first_seen else None,
         )
 
     async def record(self, decision: Decision) -> None:
         key = f"indicator:{decision.ip}"
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.hset(key, "state", _STATE_AFTER[decision.outcome].value)
+            # The first event of an IP always yields a decision (there is no open item yet), so
+            # the first decision's time is when the IP was first seen. Set once, never moved.
+            pipe.hsetnx(key, "first_seen", decision.created_at.astimezone(UTC).isoformat())
             if decision.outcome == Outcome.AUTO_BLOCK and decision.ttl_seconds:
                 created = decision.created_at.astimezone(UTC)
                 expires = created + timedelta(seconds=decision.ttl_seconds)
