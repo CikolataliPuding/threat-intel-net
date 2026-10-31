@@ -24,6 +24,7 @@
 | 2.13 | 2026-10-26 | M3 decisions: approval timeout kept (#10, Section 13.4); retention periods kept, audit archive manual (#11, Section 20.3); Prometheus and Grafana mandatory (#12, Sections 6, 7.2, 22.4); replay IP source (#13, Sections 13.2, 31); ADR-007 and ADR-020 accepted: Section 14 gateway channel and retry rule, Section 17.1 `GATEWAY_*` variables |
 | 2.14 | 2026-10-27 | ADR-008 and ADR-017 accepted; Section 7.3 logical view links `docs/uml/logical-view.md`; Section 24.1 class diagram corrected (Normalizer as entry stage, ports, `ScoringStrategy` protocol); Section 24.3 indicator states: DETECTED, ENRICHED and SCORED are transient, self-transitions for one open item per IP; Section 36 internal honeypot decided (#9) |
 | 2.18 | 2026-10-28 | Sections 29 and 30.4: integration and security tests run on every PR against disposable PostgreSQL, Redis and RabbitMQ services in CI (`TEST_*` variables); Section 28: `tests/integration/test_engine_broker.py` for NFR-08, NFR-09 and FR-05 |
+| 2.xx | 2026-10-31 | ADR-015 accepted: Sections 6 and 7.2 panel frontend = HTMX + server-rendered HTML; Section 36 frontend decision closed |
 
 ### How to read this document
 
@@ -268,7 +269,7 @@ U9 --> FW
 | Cache / rate limiting | Redis 7 | Reputation cache, token bucket, sliding window counters |
 | Database | PostgreSQL 16 + SQLAlchemy 2 + Alembic | Events, indicators, decisions, audit log |
 | Panel backend | FastAPI (REST + WebSocket) | |
-| Panel frontend | React + Vite (or plain HTML + HTMX) | Team's choice; decided via ADR |
+| Panel frontend | HTMX + server-rendered HTML (Jinja2) | Decided: ADR-015 |
 | Firewall | Linux `iptables` + `ipset` (gateway container) | `ipset`'s built-in timeout provides the TTL |
 | Orchestration | Docker Compose | Whole system on one machine |
 | Testing | pytest, pytest-asyncio, testcontainers (optional) | |
@@ -318,7 +319,7 @@ flowchart TB
 | Database | PostgreSQL | Events, indicators, decisions, sensors, audit log | Yes (durable) |
 | Action Agent | Python | Executing `BlockCommand`s, TTL tracking | No |
 | Gateway | Linux + iptables/ipset | Perimeter firewall simulation | Yes (ipset) |
-| Panel | FastAPI + React/HTMX | REST API, WebSocket, UI | No |
+| Panel | FastAPI + HTMX | REST API, WebSocket, UI | No |
 | Metrics collector | Prometheus + Grafana | Collecting metrics, dashboards | Yes |
 
 ### 7.3 4+1 View Mapping
@@ -1753,7 +1754,7 @@ What was chosen and a one-sentence rationale.
 
 ## 36. Open Decisions (to be settled as a team)
 
-- [ ] Frontend: React or HTMX? (ADR-015)
+- [x] Frontend: React or HTMX? (ADR-015) **Decided (ADR-015, accepted):** HTMX with server-rendered HTML (Jinja2). The team has strong HTMX experience, the panel is mostly tables, forms and one live list, Grafana covers the charts, and it keeps auth, CSRF and tests in Python.
 - [x] Gateway routing or the `DOCKER-USER` chain? (to be tried and decided in the first week) **Decided (#6):** gateway container, ADR-019 (Proposed until re-run on Linux/macOS).
 - [x] Will the threshold values (80/50) be tuned after lab tests? If so, ADR-004 is updated. **Decided (ADR-004, accepted):** keep 80/50, derived from what the score can reach; re-evaluate once after QS-01/QS-03 (week 11).
 - [x] Source of the public malicious IP list for replay demo mode. **Decided (#13):** blocklist.de SSH list, refreshed before the demo, not committed; benign resolvers as controls (Section 13.2).
