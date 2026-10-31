@@ -137,5 +137,10 @@ sensor status is read directly from the database (Section 21, degraded mode).
   during change (+, NFR-06), observability (+, sensor health), onboarding speed (−, manual
   approval), consistency (−, status cache delay).
 - Dissenting view: none recorded. No decision meeting was held; the owner answered the review questions in writing on 2026-10-22 and the team lead accepted the decision (`docs/meetings/2026-10-22-adr-decisions.md`).
+- Amendment (2026-10-31, team lead, from the review of #121; spec 2.22): metadata change in
+  `OFFLINE` also quarantines, in `DISABLED` only alerts, in `QUARANTINED` updates the stored
+  metadata; approval confirms the declared zone; `reject` is possible from every state and leaves
+  revoking the broker credentials to `make sensor-revoke` (no broker rights for the panel); a
+  rejected `sensor_id` is never reused; registry transitions write audit rows.
 - Condition for revisiting the decision: QS-09 measures that a fake or quarantined sensor
   influenced a decision; or QS-04 shows that the approval step makes adding sensors impractical.
