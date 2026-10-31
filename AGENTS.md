@@ -29,7 +29,7 @@
 | 2.18 | 2026-10-28 | Sections 29 and 30.4: integration and security tests run on every PR against disposable PostgreSQL, Redis and RabbitMQ services in CI (`TEST_*` variables); Section 28: `tests/integration/test_engine_broker.py` for NFR-08, NFR-09 and FR-05 |
 | 2.20 | 2026-10-29 | Section 13.3: an `auth_log`-only IP scores at most 55 (the repeat-offender bonus is inside the factor); Section 17.3: `PolicyConfig` rejects a policy in which a secondary source alone could reach `auto_block_threshold` (NFR-03, ADR-017) |
 | 2.21 | 2026-10-31 | Sections 7.3 and 24.4 link the sensor state diagram (`docs/uml/sensor-state.md`, #35) |
-| 2.22 | 2026-10-31 | Sensor lifecycle decisions from the review of #121 and #120: Sections 10.6, 12.1, 12.3 (events of an `OFFLINE` sensor, `REJECTED` credentials, metadata change outside `ACTIVE`, approved zone, audit rows, recovery), Section 16 (source states of the sensor actions), Section 21 (agent buffer drop order and drain), Sections 22.4–22.5 (`threatnet_agent_dropped_events_total`, loss alert, `sensor_registered` / `sensor_recovered`), Section 24.4 (new transitions); ADR-009 amended |
+| 2.22 | 2026-10-31 | Sensor lifecycle decisions from the review of #121 and #120: Sections 10.6, 12.1, 12.3 (events of an `OFFLINE` sensor, `REJECTED` credentials, metadata change outside `ACTIVE`, approved zone, audit rows, recovery), Section 16 (source states of the sensor actions), Section 21 (agent buffer drop order and drain), Sections 22.4–22.5 (`threatnet_agent_dropped_events_total`, loss alert, `sensor_registered` / `sensor_recovered`), Section 24.4 (new transitions); Section 11 and 17.1: the `raw-events` limit is a broker policy (ADR-016); ADR-009 amended |
 
 ### How to read this document
 
@@ -623,7 +623,7 @@ Rules:
 - This structure directly satisfies the quality scenario "analysis engine down for 5 min → no event loss".
 - **Security:** All connections use TLS (`amqps`). Every service and every sensor has its own user; permissions follow the principle of least privilege (sensors can only write, see Section 12.2).
 - **Publisher confirms:** The sensor agent and the engine verify with a confirm that the broker accepted the message; if no confirm arrives the message is written to the buffer.
-- **Overflow policy:** `x-max-length` and `x-overflow: reject-publish` on the `raw-events` queue. If the queue is full the publish is rejected and the agent switches to its local buffer (ADR-016).
+- **Overflow policy:** max length and `reject-publish` overflow on the `raw-events` queue, applied as a RabbitMQ **policy** (`max-length`, `overflow`), not as queue arguments, so the limit can be changed on a running broker; a queue argument cannot be changed without deleting the queue. If the queue is full the publish is rejected and the agent switches to its local buffer (ADR-016).
 - **Work queues are quorum queues.** `raw-events` and `actions` are declared as quorum queues (durable, as required) with `x-delivery-limit: 3` and a dead-letter route to `<queue>.dlq`: the broker counts deliveries, so "to the DLQ after 3 failed attempts" needs no application bookkeeping. A message that can never succeed (invalid, rejected event) is rejected without requeue and goes to the DLQ at once.
 
 ---
@@ -936,7 +936,7 @@ There are two kinds of configuration, and the distinction is deliberate (ADR-011
 | `RABBITMQ_URL` | all | `amqps://engine:***@rabbitmq:5671/` | Service-specific user |
 | `RABBITMQ_ADMIN_USER` / `RABBITMQ_ADMIN_PASSWORD` | rabbitmq, `tools/lab_setup.py` | `admin` / — | Broker bootstrap only; no service connects with it |
 | `LAB_SENSOR_PASSWORD` | `tools/lab_setup.py`, attack-sim | — | Lab only: password of the lab sensor users until `sensor_admin.py` issues per-sensor credentials (#47) |
-| `RAW_EVENTS_MAX_LENGTH` | engine | `100000` | `x-max-length` of `raw-events` (ADR-016; final value after the load test) |
+| `RAW_EVENTS_MAX_LENGTH` | engine, `tools/lab_setup.py` | `100000` | Max length of `raw-events`, applied as a broker policy (ADR-016; final value after the load test). Until `shared/mq.py` moves to the policy it is still a queue argument |
 | `ENGINE_DEDUP_TTL_S` | engine | `86400` | Interim: how long a processed `event_id` is remembered in Redis until `events.event_id` is UNIQUE in PostgreSQL (#87) |
 | `REDIS_URL` | engine, panel, action-agent | `redis://redis:6379/0` | |
 | `DATABASE_URL` | engine, panel, action-agent | `postgresql+asyncpg://...` | Service-specific DB role |
