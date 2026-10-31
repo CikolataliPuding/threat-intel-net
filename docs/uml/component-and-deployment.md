@@ -183,7 +183,7 @@ flowchart TB
 
     subgraph PN["panel"]
         direction TB
-        fe["frontend<br/>React or HTMX"]
+        fe["frontend<br/>HTMX + Jinja2"]
         be["backend<br/>REST, WebSocket"]
     end
 

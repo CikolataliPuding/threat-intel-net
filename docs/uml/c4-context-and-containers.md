@@ -128,7 +128,7 @@ flowchart TB
 | Database | PostgreSQL 16 | Durable records; append-only, hash-chained audit log | Durable | ADR-014 |
 | Action agent | Python | Command execution, whitelist re-check, retries, expiry sweep, reconciliation after a gateway restart | None | ADR-005, ADR-020 |
 | Gateway | Linux, iptables + ipset | Routing `attacker_net` → `dmz_net`, enforcement with kernel-side TTL | ipset (lost on restart) | ADR-019, ADR-005 |
-| Panel | FastAPI + React/HTMX | REST API, WebSocket live feed, analyst/admin UI | None | ADR-015 |
+| Panel | FastAPI + HTMX (server-rendered, Jinja2) | REST API, WebSocket live feed, analyst/admin UI | None | ADR-015 |
 | Metrics collector | Prometheus + Grafana | Scrapes `/metrics` of engine, action agent and panel; quality-scenario dashboard (mandatory, #12) | Yes | Section 22 |
 
 Not drawn, to keep the diagram readable: the Prometheus and Grafana containers (Section 22), the
