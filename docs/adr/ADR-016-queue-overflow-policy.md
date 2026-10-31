@@ -1,6 +1,6 @@
 # ADR-016: Queue length limit, `reject-publish` overflow and agent buffer
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-01, team lead); the numeric limits stay provisional until QS-12
 - **Date:** 2026-10-31
 - **Decision owner:** Infrastructure and sensors (Role 2)
 - **Related requirements:** FR-02, NFR-02, NFR-12
@@ -78,12 +78,12 @@ Concretely (Sections 11, 17.1, 21):
 
 | Element | Rule |
 |---|---|
-| `raw-events` queue | `x-max-length` = `RAW_EVENTS_MAX_LENGTH` (default `100000`), `x-overflow: reject-publish`; set on the quorum-queue declaration (Section 11) |
+| `raw-events` queue | Max length `RAW_EVENTS_MAX_LENGTH` (default `100000`) with overflow `reject-publish`, applied as a **RabbitMQ policy** (`max-length`, `overflow`, pattern `^raw-events$`) by the broker bootstrap, not as a queue argument: a queue argument is fixed at declaration, so changing the value after QS-12 would make the next declaration fail with `PRECONDITION_FAILED`, and the only way out would be deleting the queue with its contents. A policy can be changed on a running broker. The queue stays a quorum queue (Section 11) |
 | Sensor agent publish | With publisher confirms; a negative confirm or a confirm that does not arrive → the event is written to the local buffer (`SENSOR_BUFFER_PATH`) |
 | Agent buffer size | `SENSOR_BUFFER_MAX_MB` (default `100`) |
-| Agent buffer full | The oldest `connection` events are dropped and their count is reported (Section 21) |
-| Agent buffer drain | When the connection or queue capacity returns, the buffer is drained in order (Section 21) |
-| Visibility | `threatnet_queue_depth`, `threatnet_agent_buffer_bytes` (Section 22.4); queue depth > 5000 alert (Section 22.5) |
+| Agent buffer full | The lowest-scoring events are dropped first (`connection`, `http_probe`), then the oldest event of any type; every drop is counted per type. The agent never stops reading the honeypot log (Section 21) |
+| Agent buffer drain | Oldest first, retried with exponential backoff (the reconnect backoff), stopping at the first rejection; while the buffer is not empty, new events are appended to it instead of being published, so order is kept (Section 21) |
+| Visibility | `threatnet_queue_depth`, `threatnet_agent_buffer_bytes`, `threatnet_agent_dropped_events_total{sensor_id, event_type}` (Section 22.4); queue depth > 5000 alert, and an alert whenever an agent drops a buffered event (Section 22.5). A rejected publish alone raises no alert |
 
 The values `100000` and `100` MB are provisional; they are finalized after the load test
 (Section 36, QS-12). See Open points.
@@ -100,10 +100,10 @@ The values `100000` and `100` MB are provisional; they are finalized after the l
   - Peak load inside the design target is absorbed by the queue alone (see Open points for the
     arithmetic), so the agent buffer is only the second line.
 - Negative / accepted trade-off:
-  - **Loss of `connection` events when an agent buffer fills up.** If the overload lasts long
-    enough to fill an agent's `SENSOR_BUFFER_MAX_MB`, the oldest `connection` events of that
-    sensor are dropped (Section 21). They carry the lowest behaviour score (10, Section 13.3)
-    and are counted and reported, but they are lost. Section 27.4 records this trade-off: "risk of
+  - **Loss of low-value events when an agent buffer fills up.** If the overload lasts long
+    enough to fill an agent's `SENSOR_BUFFER_MAX_MB`, that sensor's `connection` and `http_probe`
+    events are dropped first (behaviour score 10, Section 13.3), then the oldest events of any
+    type. Every drop is counted per type and alerted, but the events are lost. Section 27.4 records this trade-off: "risk of
     event loss under overload (if the agent buffer fills up)".
   - **Two-stage loss point.** Events can wait in two places, the queue and the agent buffer, and
     loss is possible only in the second. Measuring "zero loss" (QS-12) therefore means checking
@@ -118,12 +118,14 @@ The values `100000` and `100` MB are provisional; they are finalized after the l
     tool that publishes directly to the queue, such as `attack-sim/load_gen.py` (Section 23; see
     Open points).
   - **T-08 remains Medium.** The limit protects the broker, not the sensors: a flood that fills
-    every agent buffer still causes loss of `connection` events (Section 19).
+    every agent buffer still causes loss, lowest-scoring events first (Section 19).
 - Affected quality attributes: capacity (+, the queue absorbs the QS-12 peak; −, bounded total
   storage), availability (+, a flood on `raw-events` does not stop the other publishers),
   security (+, T-08 bounded at the broker), observability (+, overload visible per sensor),
   performance (−, buffered events are delayed), resource use (−, disk on each sensor agent).
-- Dissenting view: to be added after the decision meeting.
+- Dissenting view: none recorded. No decision meeting was held; the owner proposed the ADR in
+  writing and the team lead answered the open questions in the review of #120 (2026-10-31).
+  The policy-instead-of-queue-argument point was raised by the owner in the same review.
 - Condition for revisiting the decision: QS-12 shows that the limits are exceeded (event loss,
   agent buffers filling up, or queue depth not returning to zero) at the target load; or the
   broker moves from a single instance to a cluster (Section 18.5), which changes where the queue's
@@ -142,19 +144,26 @@ The values `100000` and `100` MB are provisional; they are finalized after the l
   a negative confirm itself (count it, retry or report it); otherwise a rejected publish during
   the load test would look like loss in the pipeline, or would go unnoticed. The script does not
   exist yet (`attack-sim/` has no `load_gen.py`).
-- **Questions for the team (not answered by the specification):**
-  1. Section 21 names only `connection` events as droppable when the agent buffer is full. What
-     happens when the buffer is full and holds no `connection` events: is the oldest event of any
-     type dropped, or does the agent stop reading the honeypot log?
-  2. How does the agent decide that queue capacity has returned: does it retry the oldest buffered
-     event at a fixed interval, with backoff, or when queue depth drops? While draining, are new
-     events appended to the buffer so that order is kept (Section 21, "drained in order")?
-  3. Should the engine, which also publishes to the broker, have its own overflow handling for
-     `actions`? This ADR covers `raw-events` only, as Section 11 does.
-  4. Is `x-overflow: reject-publish` supported on quorum queues in the RabbitMQ version we run,
-     and with which semantics (Section 11 declares `raw-events` as a quorum queue)? To be
-     verified against the broker documentation and in the QS-12 run. It is also to be verified
-     whether `reject-publish-dlx` is available for quorum queues at all; this does not change the
-     decision.
-  5. Should a rejected publish raise an alert by itself, or is the queue depth > 5000 alert
-     (Section 22.5) enough, given that 5000 is reached long before the limit of 100,000?
+- **Implementation follow-up (Role 1).** `shared/threatnet_shared/mq.py` still declares
+  `x-max-length` and `x-overflow` as queue arguments (#109). It moves to the policy above, set by
+  the broker bootstrap (`tools/lab_setup.py`), before the QS-12 load test.
+
+## Decided questions
+Answered by the team lead in the review of #120 (2026-10-31); the spec follows in #122.
+
+1. **Buffer full with no `connection` events.** Drop by lowest score first: `connection` and
+   `http_probe`, then the oldest event of any type. Every drop is counted per type. The agent
+   never stops reading the honeypot log, because that would only hide the loss.
+2. **Drain.** Retry with exponential backoff (the reconnect backoff), oldest event first,
+   stopping at the first rejection. While the buffer is not empty, new events are appended to it
+   instead of being published directly, so the order of Section 21 is kept.
+3. **`actions` queue.** No overflow policy: its volume is small (one open item per IP,
+   Section 13.4). On a negative confirm the engine nacks the raw event, which is redelivered
+   (write first, then publish, ack last, Section 13.5).
+4. **Quorum queues.** Quorum queues support `reject-publish` but not `reject-publish-dlx`, and
+   the limit can be exceeded briefly because it is enforced with a small lag. To be proven by an
+   integration test in #45 that fills a small `raw-events` queue and asserts the negative confirm
+   (CI has a real RabbitMQ).
+5. **Alert on a rejected publish.** No: it would flood the panel. The alert is on **loss**, when
+   an agent drops a buffered event, counted by `threatnet_agent_dropped_events_total`
+   (Sections 22.4, 22.5).
