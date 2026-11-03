@@ -1,10 +1,12 @@
 # Cowrie user database: user:x:password. "*" accepts any password, "!pw" rejects it.
 # Replaces the default list; names match a typical web server so logins look plausible.
+# Only accounts that have a login shell in honeyfs/etc/passwd may accept a password: on a real
+# Ubuntu, www-data and the other service accounts use nologin, so accepting them would be a
+# fingerprint (issue #114). tests/unit/test_cowrie_config.py enforces this.
 root:x:!root
 root:x:!password
 root:x:!123456
 root:x:*
 ubuntu:x:*
 deploy:x:*
-www-data:x:*
 admin:x:*

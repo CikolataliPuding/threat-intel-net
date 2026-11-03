@@ -1,0 +1,10 @@
+# Cowrie user database for the internal honeypot ssh-int-01 (issue #114, decision on #9).
+# user:x:password. "*" accepts any password, "!pw" rejects it. Same rule as the DMZ file:
+# only accounts with a login shell in honeyfs/etc/passwd accept a password.
+root:x:!root
+root:x:!password
+root:x:!123456
+root:x:*
+postgres:x:*
+dbadmin:x:*
+ubuntu:x:*
